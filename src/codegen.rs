@@ -1,11 +1,8 @@
-use std::collections::HashMap;
 use std::path::Path;
 
-use inkwell::builder::Builder;
 use inkwell::context::Context;
-use inkwell::module::Module;
 use inkwell::targets::{
-    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetTriple,
 };
 use inkwell::types::{IntType, PointerType, StructType};
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
@@ -176,6 +173,10 @@ fn build_new_heap_array<'ctx>(
     // offset = 0
     let offset_field = builder
         .build_struct_gep(descriptor_type, result, 1, "result_offset_field")
+use inkwell::{AddressSpace, OptimizationLevel};
+
+mod heap_array;
+mod add;
         .unwrap();
     builder
         .build_store(offset_field, size_type.const_int(0, false))
