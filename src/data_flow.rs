@@ -1,3 +1,5 @@
+//! Conversion of Uasm into data flow DAGs, creation of UIR
+
 use itertools::Itertools;
 use std::collections::{HashMap, HashSet};
 

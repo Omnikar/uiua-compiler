@@ -1,3 +1,5 @@
+//! Fancy error messages
+
 use ariadne::{Color, Fmt, Label, Report, ReportKind};
 use itertools::Itertools;
 use rand::{RngExt, SeedableRng};
@@ -14,8 +16,11 @@ use super::UiuaValueError;
 pub struct FancyError {
     pub files: Rc<HashMap<PathBuf, String>>,
     pub string_inputs: Rc<[String]>,
+    /// Original error location in the source code
     pub span: uiua::Span,
+    /// Auxiliary locations whre inputs to the erroneous code was produced
     pub input_spans: Vec<uiua::Span>,
+    /// Auxiliary locations where the error origin crosses function call boundaries
     pub call_spans: Vec<uiua::Span>,
     pub kind: ErrorKind,
 }
@@ -125,6 +130,7 @@ impl FancyError {
         builder.finish().eprint(&mut cache).unwrap();
     }
 
+    /// Print the error to stderr
     pub fn eprint(&self) {
         use ErrorKind as Ek;
         match self.kind.clone() {
@@ -166,6 +172,7 @@ impl FancyError {
     }
 }
 
+/// Capitalize the first letter of a string
 fn capitalize(s: &str) -> Cow<'_, str> {
     let mut chars = s.chars();
     if let Some(c) = chars.next()
@@ -177,6 +184,7 @@ fn capitalize(s: &str) -> Cow<'_, str> {
     }
 }
 
+/// Convert a Uiua span to an Ariadne span
 fn span_to_ariadne<'a>(
     span: &'a uiua::Span,
     files: &'a HashMap<PathBuf, String>,
@@ -208,6 +216,7 @@ fn code_span_to_ariadne<'a>(
     }
 }
 
+/// Generates random pastel colors
 struct PastelGenerator {
     state: rand::rngs::StdRng,
 }
@@ -227,6 +236,7 @@ impl PastelGenerator {
     }
 }
 
+/// Convert HSL color space to a `Color` that can be passed to Ariadne
 fn color_from_hsl(hue: f32, saturation: f32, lightness: f32) -> Color {
     let chroma = (1.0 - f32::abs(2.0 * lightness - 1.0)) * saturation;
     let hue_div = hue / std::f32::consts::FRAC_PI_3;
