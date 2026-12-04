@@ -37,6 +37,7 @@ uiua = {
 }
 
 libffi-sys = { version = "3.3.3", features = ["system"] }
+tamago = "0.2.0"
 
 [profile.release]
 opt-level = "s"

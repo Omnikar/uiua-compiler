@@ -1304,6 +1304,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "tamacro"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c888e09f658b21c34f21261d1724799ab341dcf2380be312ec290510f896bf1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "tamago"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b03083e56e06afe168862d088d7d8443d2ba6af33c712ab45069fa89fd8aa39"
+dependencies = [
+ "tamacro",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1446,6 +1466,7 @@ dependencies = [
  "ron",
  "serde",
  "serde_with",
+ "tamago",
  "thiserror",
  "uiua",
 ]
