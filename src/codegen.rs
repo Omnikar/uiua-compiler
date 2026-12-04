@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 use tamago::{AssignOp, Block, ForBuilder, UnaryOp, VariableBuilder};
 use tamago::{
@@ -70,22 +71,92 @@ fn make_add(elem_type: &Type) -> Function {
         .build()
 }
 
+fn make_transpose(elem_type: &Type, rank: usize) -> Function {
+    let had = Type::base(BaseType::TypeDef(had_name(elem_type, rank)));
+    let idws = |s: &str| Expr::new_ident_with_str(s);
+
+    // out.<field>[i] = a.<field>[(i + 1) % rank]
+    let roll = |field: &str| {
+        Statement::Expr(Expr::new_assign(
+            (|v: &str, f: &str, index: Expr| {
+                Expr::new_arr_index(Expr::new_mem_access_with_str(idws(v), f), index)
+            })("out", field, idws("i")),
+            AssignOp::Assign,
+            (|v: &str, f: &str, index: Expr| {
+                Expr::new_arr_index(Expr::new_mem_access_with_str(idws(v), f), index)
+            })(
+                "a",
+                field,
+                Expr::new_binary(
+                    Expr::new_binary(idws("i"), BinOp::Add, Expr::Int(1)),
+                    BinOp::Mod,
+                    Expr::UInt(rank as _),
+                ),
+            ),
+        ))
+    };
+
+    // for (size_t i = 0; i < rank; ++i)
+    let loop_ = ForBuilder::new()
+        .init_decl(
+            VariableBuilder::new_with_str("i", Type::base(BaseType::Size))
+                .value(Expr::UInt(0))
+                .build(),
+        )
+        .cond(Expr::new_binary(
+            idws("i"),
+            BinOp::LT,
+            Expr::UInt(rank as _),
+        ))
+        .step(Expr::new_unary(idws("i"), UnaryOp::PreInc))
+        .body(
+            Block::new()
+                .statement(roll("dims"))
+                .statement(roll("strides"))
+                .build(),
+        )
+        .build();
+
+    FunctionBuilder::new_with_str(
+        &format!("transpose_{}", had_name(elem_type, rank)),
+        had.clone(),
+    )
+    .param(ParameterBuilder::new_with_str("a", had.clone()).build())
+    .body(
+        Block::new()
+            .statement(Statement::Variable(
+                // copy the original HAD and then run the loop on it
+                // so we get two strided views of the same array
+                VariableBuilder::new_with_str("out", had)
+                    .value(idws("a"))
+                    .build(),
+            ))
+            .statement(Statement::For(loop_))
+            .statement(Statement::Return(Some(idws("out"))))
+            .build(),
+    )
+    .build()
+}
+
 pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result<(), String> {
-    let mut m = ModuleBuilder::new("value");
+    let rank = 12;
 
-    let float = Type::base(BaseType::Float);
+    let float = Type::base(BaseType::UInt8);
 
-    let had = make_had(&float, 2);
-    m = m.struct_(had);
-    m = m.typedef(make_had_typedef(&float, 2));
+    let had = make_had(&float, rank);
 
     let f = make_add(&float);
-    m = m.function(f.clone());
-    // m = m.function(make_elementwise_shapematched_op(&f, 2));
 
-    let m = m.build();
+    let m = ModuleBuilder::new("ua")
+        .header_include_system("stddef.h")
+        .header_include_system("stdint.h")
+        .struct_(had)
+        .typedef(make_had_typedef(&float, rank))
+        .function(f)
+        .function(make_transpose(&float, rank))
+        .build();
 
-    print!("{}", m.header());
-    print!("{}", m.source());
+    fs::write("ua.h", m.header()).expect("failed wirting h");
+    fs::write("ua.c", m.source()).expect("failed wirting c");
     Ok(())
 }
