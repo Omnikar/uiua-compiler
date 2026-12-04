@@ -1,12 +1,18 @@
 use std::path::Path;
+use tamago::{AssignOp, Block, ForBuilder, UnaryOp, VariableBuilder};
 use tamago::{
     BaseType, BinOp, BlockBuilder, Expr, FieldBuilder, Function, FunctionBuilder, IntSuffix,
-    ModuleBuilder, ParameterBuilder, RenderOptions, Struct, StructBuilder, Type, TypeDef,
-    TypeDefBuilder, render,
+    ModuleBuilder, ParameterBuilder, RenderOptions,
+    Statement::{self},
+    Struct, StructBuilder, Type, TypeDef, TypeDefBuilder, render,
 };
 
-fn make_had(elem_type: BaseType, rank: usize) -> Struct {
-    StructBuilder::new_with_str(&format!("HAD_{rank}"))
+fn had_name(elem: &Type, rank: usize) -> String {
+    format!("HAD_{rank}_{}", type_suffix(elem))
+}
+
+fn make_had(elem_type: &Type, rank: usize) -> Struct {
+    StructBuilder::new_with_str(had_name(elem_type, rank).as_str())
         .field(
             FieldBuilder::new_with_str(
                 "strides",
@@ -28,12 +34,12 @@ fn make_had(elem_type: BaseType, rank: usize) -> Struct {
             .build(),
         )
         .field(FieldBuilder::new_with_str("offset", Type::base(BaseType::Size)).build())
-        .field(FieldBuilder::new_with_str("data", Type::ptr(Type::base(elem_type))).build())
+        .field(FieldBuilder::new_with_str("data", Type::ptr(elem_type.clone())).build())
         .build()
 }
 
-fn make_had_typedef(rank: usize) -> TypeDef {
-    let name = format!("HAD_{rank}");
+fn make_had_typedef(elem_type: &Type, rank: usize) -> TypeDef {
+    let name = had_name(elem_type, rank);
     TypeDefBuilder::new_with_str(Type::base(BaseType::Struct(name.clone())), name.as_str()).build()
 }
 
@@ -47,14 +53,14 @@ fn type_suffix(t: &Type) -> String {
         .to_string()
 }
 
-fn make_add(elem_type: BaseType) -> Function {
-    let name = format!("add_{}", type_suffix(&Type::base(elem_type.clone())));
-    FunctionBuilder::new_with_str(name.as_str(), Type::base(elem_type.clone()))
-        .param(ParameterBuilder::new("a".to_string(), Type::base(elem_type.clone())).build())
-        .param(ParameterBuilder::new("b".to_string(), Type::base(elem_type.clone())).build())
+fn make_add(elem_type: &Type) -> Function {
+    let name = format!("add_{}", type_suffix(elem_type));
+    FunctionBuilder::new_with_str(name.as_str(), elem_type.clone())
+        .param(ParameterBuilder::new("a".to_string(), elem_type.clone()).build())
+        .param(ParameterBuilder::new("b".to_string(), elem_type.clone()).build())
         .body(
             BlockBuilder::new()
-                .statement(tamago::Statement::Return(Some(Expr::new_binary(
+                .statement(Statement::Return(Some(Expr::new_binary(
                     Expr::new_ident_with_str("a"),
                     BinOp::Add,
                     Expr::new_ident_with_str("b"),
@@ -64,20 +70,18 @@ fn make_add(elem_type: BaseType) -> Function {
         .build()
 }
 
-// fn make_elementwise_shapematched_op() -> TypeDef {
-//     let fn
-// }
-
 pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result<(), String> {
     let mut m = ModuleBuilder::new("value");
 
-    for i in 1..=8 {
-        let had = make_had(BaseType::Float, i);
-        m = m.struct_(had);
-        m = m.typedef(make_had_typedef(i));
-    }
+    let float = Type::base(BaseType::Float);
 
-    m = m.function(make_add(BaseType::Float));
+    let had = make_had(&float, 2);
+    m = m.struct_(had);
+    m = m.typedef(make_had_typedef(&float, 2));
+
+    let f = make_add(&float);
+    m = m.function(f.clone());
+    // m = m.function(make_elementwise_shapematched_op(&f, 2));
 
     let m = m.build();
 
