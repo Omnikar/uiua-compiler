@@ -13,6 +13,8 @@ mod tir;
 mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
+/// Final lowering to LLVM IR via Inkwell
+mod codegen;
 
 use clap::Parser;
 use std::io::{Read, Write};
@@ -21,14 +23,16 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(about = "Uiua native compiler")]
 struct Args {
-    #[arg(help = "Input file path (- for stdin)")]
-    filepath: String,
+    #[arg(help = "Input file path, - for stdin")]
+    filepath: Option<PathBuf>,
     #[arg(short, help = "Output file path")]
     output: Option<String>,
     // TODO: Eventually change the default to executable
     // TODO: Infer based on output filename extension when not provided
     #[arg(long, value_enum, default_value_t = EmitFormat::Uir)]
     emit: EmitFormat,
+    #[command(flatten)]
+    target: codegen::TargetArgs,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +44,7 @@ enum EmitFormat {
     Uir,
     Tir,
     LlvmIr,
+    Object,
     Executable,
 }
 impl std::fmt::Display for EmitFormat {
@@ -184,10 +189,24 @@ impl LoweringState {
 fn run() -> Result<(), ProgramError> {
     let args = Args::try_parse()?;
 
-    let path = PathBuf::from(&args.filepath);
-    let mut state = match path.extension() {
-        Some(ext) if ext == "ua" => LoweringState::Ua(path.clone()),
-        Some(ext) if ext == "uasm" => {
+    if matches!(
+        args.emit,
+        EmitFormat::LlvmIr | EmitFormat::Object | EmitFormat::Executable
+    ) || args.filepath.is_none()
+    {
+        let is_obj = matches!(args.emit, EmitFormat::Object | EmitFormat::Executable);
+        return codegen::codegen(
+            &args.target,
+            is_obj,
+            args.output.as_deref().map(std::path::Path::new),
+        )
+        .map_err(ProgramError::Other);
+    }
+
+    let path = args.filepath.unwrap();
+    let mut state = match path.extension().and_then(|ext| ext.to_str()) {
+        Some("ua") => LoweringState::Ua(path.clone()),
+        Some("uasm") => {
             let uasm_text = std::fs::read_to_string(&path)?;
             LoweringState::Uasm(Box::new(uiua::Assembly::from_uasm(&uasm_text)?))
         }
@@ -201,14 +220,14 @@ fn run() -> Result<(), ProgramError> {
             let tir: tir::Tir = ron::from_str(&tir_text)?;
             LoweringState::Tir(Box::new(tir))
         }
-        None if args.filepath == "-" => {
+        None if path.as_os_str() == "-" => {
             let mut ua_text = String::new();
             std::io::stdin().read_to_string(&mut ua_text)?;
             LoweringState::UaStr(ua_text)
         }
         ext => {
             return Err(ProgramError::UnknownFileType(
-                ext.map(|x| x.to_string_lossy().into_owned()),
+                ext.map(|x| x.to_string().to_owned()),
             ));
         }
     };
