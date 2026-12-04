@@ -31,8 +31,6 @@ struct Args {
     // TODO: Infer based on output filename extension when not provided
     #[arg(long, value_enum, default_value_t = EmitFormat::Uir)]
     emit: EmitFormat,
-    #[command(flatten)]
-    target: codegen::TargetArgs,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,12 +193,8 @@ fn run() -> Result<(), ProgramError> {
     ) || args.filepath.is_none()
     {
         let is_obj = matches!(args.emit, EmitFormat::Object | EmitFormat::Executable);
-        return codegen::codegen(
-            &args.target,
-            is_obj,
-            args.output.as_deref().map(std::path::Path::new),
-        )
-        .map_err(ProgramError::Other);
+        return codegen::codegen(is_obj, args.output.as_deref().map(std::path::Path::new))
+            .map_err(ProgramError::Other);
     }
 
     let path = args.filepath.unwrap();
