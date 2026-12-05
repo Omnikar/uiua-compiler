@@ -86,6 +86,22 @@ fn make_negate(elem_type: &Type) -> Function {
         .build()
 }
 
+fn make_not(elem_type: &Type) -> Function {
+    let name = format!("not_{}", type_suffix(elem_type));
+    FunctionBuilder::new_with_str(name.as_str(), elem_type.clone())
+        .param(ParameterBuilder::new("a".to_string(), elem_type.clone()).build())
+        .body(
+            BlockBuilder::new()
+                .statement(Statement::Return(Some(Expr::new_binary(
+                    Expr::Int(1),
+                    BinOp::Sub,
+                    Expr::new_ident_with_str("a"),
+                ))))
+                .build(),
+        )
+        .build()
+}
+
 fn make_transpose(elem_type: &Type, rank: usize) -> Function {
     let had = Type::base(BaseType::TypeDef(had_name(elem_type, rank)));
     let idws = |s: &str| Expr::new_ident_with_str(s);
@@ -220,6 +236,7 @@ pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result
 
     let had = make_had(&float, rank);
     let negate = make_negate(&float);
+    let not = make_not(&float);
 
     let m = ModuleBuilder::new("ua")
         .header_include_system("stddef.h")
@@ -228,7 +245,9 @@ pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result
         .typedef(make_had_typedef(&float, rank))
         .function(make_add(&float))
         .function(make_monadic_pervasive(&float, rank, &negate))
+        .function(make_monadic_pervasive(&float, rank, &not))
         .function(negate)
+        .function(not)
         .function(make_transpose(&float, rank))
         .build();
 
