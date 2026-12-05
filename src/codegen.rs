@@ -71,6 +71,21 @@ fn make_add(elem_type: &Type) -> Function {
         .build()
 }
 
+fn make_negate(elem_type: &Type) -> Function {
+    let name = format!("negate_{}", type_suffix(elem_type));
+    FunctionBuilder::new_with_str(name.as_str(), elem_type.clone())
+        .param(ParameterBuilder::new("a".to_string(), elem_type.clone()).build())
+        .body(
+            BlockBuilder::new()
+                .statement(Statement::Return(Some(Expr::new_unary(
+                    Expr::new_ident_with_str("a"),
+                    UnaryOp::Neg,
+                ))))
+                .build(),
+        )
+        .build()
+}
+
 fn make_transpose(elem_type: &Type, rank: usize) -> Function {
     let had = Type::base(BaseType::TypeDef(had_name(elem_type, rank)));
     let idws = |s: &str| Expr::new_ident_with_str(s);
@@ -138,21 +153,82 @@ fn make_transpose(elem_type: &Type, rank: usize) -> Function {
     .build()
 }
 
+fn make_monadic_pervasive(elem_type: &Type, rank: usize, kernel: &Function) -> Function {
+    let had = Type::base(BaseType::TypeDef(had_name(elem_type, rank)));
+    let idws = |s: &str| Expr::new_ident_with_str(s);
+
+    // idx = a.offset + i0 * a.strides[0] + ... + i_{rank-1} * a.strides[rank-1]
+    let mut idx_expr = Expr::new_mem_access_with_str(idws("a"), "offset");
+    for d in 0..rank {
+        let iter_var = format!("i{d}");
+        let stride = Expr::new_arr_index(
+            Expr::new_mem_access_with_str(idws("a"), "strides"),
+            Expr::UInt(d as _),
+        );
+        let term = Expr::new_binary(idws(&iter_var), BinOp::Mul, stride);
+        idx_expr = Expr::new_binary(idx_expr, BinOp::Add, term);
+    }
+
+    let data_elem = Expr::new_arr_index(
+        Expr::new_mem_access_with_str(idws("a"), "data"),
+        idws("idx"),
+    );
+    let kernel_call = Expr::new_fn_call(idws(&kernel.name), vec![data_elem.clone()]);
+    let assign_elem = Statement::Expr(Expr::new_assign(data_elem, AssignOp::Assign, kernel_call));
+
+    let mut body = Block::new()
+        .statement(Statement::Variable(
+            VariableBuilder::new_with_str("idx", Type::base(BaseType::Size))
+                .value(idx_expr)
+                .build(),
+        ))
+        .statement(assign_elem)
+        .build();
+
+    for d in (0..rank).rev() {
+        let iter_var = format!("i{d}");
+        let dim = Expr::new_arr_index(
+            Expr::new_mem_access_with_str(idws("a"), "dims"),
+            Expr::UInt(d as _),
+        );
+        let loop_ = ForBuilder::new()
+            .init_decl(
+                VariableBuilder::new_with_str(&iter_var, Type::base(BaseType::Size))
+                    .value(Expr::UInt(0))
+                    .build(),
+            )
+            .cond(Expr::new_binary(idws(&iter_var), BinOp::LT, dim))
+            .step(Expr::new_unary(idws(&iter_var), UnaryOp::PreInc))
+            .body(body)
+            .build();
+        body = Block::new().statement(Statement::For(loop_)).build(); // wrap it in another layer
+    }
+
+    FunctionBuilder::new_with_str(
+        &format!("monad_pv_{}_{}", kernel.name, had_name(elem_type, rank)),
+        Type::base(BaseType::Void),
+    )
+    .param(ParameterBuilder::new_with_str("a", had).build())
+    .body(body)
+    .build()
+}
+
 pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result<(), String> {
     let rank = 12;
 
     let float = Type::base(BaseType::UInt8);
 
     let had = make_had(&float, rank);
-
-    let f = make_add(&float);
+    let negate = make_negate(&float);
 
     let m = ModuleBuilder::new("ua")
         .header_include_system("stddef.h")
         .header_include_system("stdint.h")
         .struct_(had)
         .typedef(make_had_typedef(&float, rank))
-        .function(f)
+        .function(make_add(&float))
+        .function(make_monadic_pervasive(&float, rank, &negate))
+        .function(negate)
         .function(make_transpose(&float, rank))
         .build();
 
