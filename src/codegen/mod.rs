@@ -1,3 +1,5 @@
+mod stack_array;
+
 mod array;
 mod dyadic;
 mod had;
@@ -13,6 +15,8 @@ use had::{make_had, make_had_typedef};
 use monadic::{
     make_monadic_math, make_monadic_pervasive, make_negate, make_not, make_reciprocal, make_sign,
 };
+
+use crate::codegen::stack_array::make_stack_array;
 
 pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result<(), String> {
     let rank = 2;
@@ -55,7 +59,8 @@ pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result
         .struct_(had)
         .typedef(make_had_typedef(&float, rank))
         .function(make_add(&float))
-        .function(make_transpose(&float, rank));
+        .function(make_transpose(&float, rank))
+        .typedef(make_stack_array(&float, &[3, 4]));
 
     for mon_pv in monadic_pvs {
         m = m
