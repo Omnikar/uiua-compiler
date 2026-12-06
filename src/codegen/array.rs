@@ -12,15 +12,10 @@ pub(super) fn make_transpose(elem_type: &Type, rank: usize) -> Function {
     // out.<field>[i] = a.<field>[(i + 1) % rank]
     let roll = |field: &str| {
         Statement::Expr(Expr::new_assign(
-            (|v: &str, f: &str, index: Expr| {
-                Expr::new_arr_index(Expr::new_mem_access_with_str(idws(v), f), index)
-            })("out", field, idws("i")),
+            Expr::new_arr_index(Expr::new_mem_access_with_str(idws("out"), field), idws("i")),
             AssignOp::Assign,
-            (|v: &str, f: &str, index: Expr| {
-                Expr::new_arr_index(Expr::new_mem_access_with_str(idws(v), f), index)
-            })(
-                "a",
-                field,
+            Expr::new_arr_index(
+                Expr::new_mem_access_with_str(idws("a"), field),
                 Expr::new_binary(
                     Expr::new_binary(idws("i"), BinOp::Add, Expr::Int(1)),
                     BinOp::Mod,

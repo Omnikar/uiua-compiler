@@ -204,12 +204,12 @@ fn run() -> Result<(), ProgramError> {
             let uasm_text = std::fs::read_to_string(&path)?;
             LoweringState::Uasm(Box::new(uiua::Assembly::from_uasm(&uasm_text)?))
         }
-        Some(ext) if ext == "uir" => {
+        Some("uir") => {
             let uir_text = std::fs::read_to_string(&path)?;
             let uir: uir::Uir = ron::from_str(&uir_text)?;
             LoweringState::Uir(Box::new(uir))
         }
-        Some(ext) if ext == "tir" => {
+        Some("tir") => {
             let tir_text = std::fs::read_to_string(&path)?;
             let tir: tir::Tir = ron::from_str(&tir_text)?;
             LoweringState::Tir(Box::new(tir))
@@ -221,7 +221,7 @@ fn run() -> Result<(), ProgramError> {
         }
         ext => {
             return Err(ProgramError::UnknownFileType(
-                ext.map(|x| x.to_string().to_owned()),
+                ext.map(|x| x.to_string().clone()),
             ));
         }
     };

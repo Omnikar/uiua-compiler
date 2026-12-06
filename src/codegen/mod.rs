@@ -19,6 +19,8 @@ use monadic::{
 use crate::codegen::stack_array::make_stack_array;
 
 pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result<(), String> {
+    let module_name = "ua";
+
     let rank = 2;
 
     let float = Type::base(BaseType::Float);
@@ -52,7 +54,7 @@ pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result
         make_monadic_math("atanh", "atanhf", &float),
     ];
 
-    let mut m = ModuleBuilder::new("ua")
+    let mut m = ModuleBuilder::new(module_name)
         .header_include_system("stddef.h")
         .header_include_system("stdint.h")
         .header_include_system("math.h")
@@ -70,7 +72,9 @@ pub(crate) fn codegen(_emit_object: bool, _output_path: Option<&Path>) -> Result
 
     let m = m.build();
 
-    fs::write("ua.h", m.header()).expect("failed wirting h");
-    fs::write("ua.c", m.source()).expect("failed wirting c");
+    fs::write(format!("{module_name}.h"), m.header())
+        .map_err(|e| format!("failed writing {module_name}.h: {e}"))?;
+    fs::write(format!("{module_name}.c"), m.source())
+        .map_err(|e| format!("failed writing {module_name}.c: {e}"))?;
     Ok(())
 }
