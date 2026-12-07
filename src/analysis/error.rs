@@ -39,8 +39,12 @@ pub enum ErrorKind {
     IncompatibleShapes(Rc<str>, Rc<str>),
 }
 
-trait Msg {
+pub trait Msg {
     fn fmt(&self, color: Color) -> String;
+    #[cfg(feature = "lsp")]
+    fn plain(&self) -> String {
+        strip_ansi_escapes::strip_str(self.fmt(Color::Primary))
+    }
 }
 impl Msg for &str {
     fn fmt(&self, _: Color) -> String {
@@ -132,10 +136,34 @@ impl FancyError {
 
     /// Print the error to stderr
     pub fn eprint(&self) {
+        let (parent_msg, source_msg, input_msgs) = self.messages();
+        self.simple(parent_msg, source_msg, input_msgs);
+    }
+
+    /// The detailed messages corresponding to this error
+    ///
+    /// Outputs three types of error messages:
+    /// - The overall message
+    /// - A message for the source location of the error
+    /// - A list of messages to annotate each of the inputs
+    pub fn messages(&self) -> (String, impl Msg, Vec<Box<dyn Msg>>) {
         use ErrorKind as Ek;
+        fn conv(
+            p: impl ToString,
+            s: impl Msg + 'static,
+            ins: impl IntoIterator<Item = impl Msg + 'static>,
+        ) -> (String, Box<dyn Msg>, Vec<Box<dyn Msg>>) {
+            (
+                p.to_string(),
+                Box::new(s),
+                ins.into_iter()
+                    .map(|x| Box::new(x) as Box<dyn Msg>)
+                    .collect(),
+            )
+        }
         match self.kind.clone() {
-            Ek::UiuaValue(err) => self.simple(err, err.to_string(), [] as [&str; 0]),
-            Ek::Unranked(name) => self.simple(
+            Ek::UiuaValue(err) => conv(err, err.to_string(), [] as [&str; 0]),
+            Ek::Unranked(name) => conv(
                 &self.kind,
                 |c| {
                     format!(
@@ -145,12 +173,12 @@ impl FancyError {
                 },
                 ["Could not infer rank"],
             ),
-            Ek::ExpectedNumber(name, input) => self.simple(
+            Ek::ExpectedNumber(name, input) => conv(
                 &self.kind,
                 |c| format!("{} expects numbers", capitalize(name).fg(c)),
-                [|c| format!("{} produced here", capitalize(&input).fg(c))],
+                [move |c| format!("{} produced here", capitalize(&input).fg(c))],
             ),
-            Ek::IncompatibleTypes(name, left, right) => self.simple(
+            Ek::IncompatibleTypes(name, left, right) => conv(
                 &self.kind,
                 |c| format!("{} cannot process these types", capitalize(name).fg(c)),
                 [
@@ -159,7 +187,7 @@ impl FancyError {
                     Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
                 ],
             ),
-            Ek::IncompatibleShapes(left, right) => self.simple(
+            Ek::IncompatibleShapes(left, right) => conv(
                 &self.kind,
                 "Pervasive operations require matching shapes",
                 [

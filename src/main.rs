@@ -14,6 +14,9 @@ mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
 
+#[cfg(feature = "lsp")]
+mod lsp;
+
 use clap::Parser;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -21,14 +24,20 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(about = "Uiua native compiler")]
 struct Args {
-    #[arg(help = "Input file path (- for stdin)")]
-    filepath: String,
-    #[arg(short, help = "Output file path")]
+    #[arg(
+        help = "Input file path (- for stdin)",
+        required_unless_present = "lsp",
+        conflicts_with = "lsp"
+    )]
+    filepath: Option<String>,
+    #[arg(short, help = "Output file path", conflicts_with = "lsp")]
     output: Option<String>,
     // TODO: Eventually change the default to executable
     // TODO: Infer based on output filename extension when not provided
-    #[arg(long, value_enum, default_value_t = EmitFormat::Uir)]
+    #[arg(long, value_enum, default_value_t = EmitFormat::Uir, conflicts_with = "lsp")]
     emit: EmitFormat,
+    #[arg(long, help = "Run language server")]
+    lsp: bool,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,10 +190,9 @@ impl LoweringState {
     }
 }
 
-fn run() -> Result<(), ProgramError> {
-    let args = Args::try_parse()?;
-
-    let path = PathBuf::from(&args.filepath);
+fn run_compiler(args: Args) -> Result<(), ProgramError> {
+    let filepath = args.filepath.unwrap();
+    let path = PathBuf::from(&filepath);
     let mut state = match path.extension() {
         Some(ext) if ext == "ua" => LoweringState::Ua(path.clone()),
         Some(ext) if ext == "uasm" => {
@@ -201,7 +209,7 @@ fn run() -> Result<(), ProgramError> {
             let tir: tir::Tir = ron::from_str(&tir_text)?;
             LoweringState::Tir(Box::new(tir))
         }
-        None if args.filepath == "-" => {
+        None if filepath == "-" => {
             let mut ua_text = String::new();
             std::io::stdin().read_to_string(&mut ua_text)?;
             LoweringState::UaStr(ua_text)
@@ -225,6 +233,22 @@ fn run() -> Result<(), ProgramError> {
     };
 
     state.write_output(&mut output)
+}
+
+fn run() -> Result<(), ProgramError> {
+    let args = Args::try_parse()?;
+    if args.lsp {
+        cfg_select! {
+            feature = "lsp" => {
+                lsp::run_lsp().map_err(|e| ProgramError::Other(e.to_string()))
+            }
+            _ => {
+                Err(ProgramError::Other("This version of the compiler was built without LSP support".to_owned()))
+            }
+        }
+    } else {
+        run_compiler(args)
+    }
 }
 
 fn main() {

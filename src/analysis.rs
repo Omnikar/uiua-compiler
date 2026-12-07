@@ -1,4 +1,4 @@
-mod error;
+pub mod error;
 mod impls;
 
 use derive_more::From;
