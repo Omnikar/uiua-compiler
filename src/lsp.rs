@@ -9,7 +9,7 @@ use lsp_types::{
 
 use crate::{
     analysis::{self, construct_tir, error::Msg},
-    data_flow::construct_uir,
+    data_flow::{self, construct_uir},
 };
 
 struct Document {
@@ -131,38 +131,54 @@ fn analyze(text: &str) -> Result<Vec<Diagnostic>, Box<dyn std::error::Error>> {
 }
 
 fn analyze_inner(text: &str) -> Result<Vec<Diagnostic>, Box<dyn std::error::Error>> {
-    let uasm = uiua::Compiler::with_backend(uiua::NativeSys)
-        .pre_eval_mode(uiua::PreEvalMode::Lazy)
-        .load_str(text)?
-        .finish();
+    let loc_to_pos = |loc: uiua::Loc| Position {
+        line: loc.line.saturating_sub(1) as u32,
+        character: loc.col.saturating_sub(1) as u32,
+    };
 
-    let uir = construct_uir(&uasm)?;
+    let mk_diag = |span: &uiua::CodeSpan, msg: String, severity| Diagnostic {
+        range: Range {
+            start: loc_to_pos(span.start),
+            end: loc_to_pos(span.end),
+        },
+        severity: Some(severity),
+        code: None,
+        code_description: None,
+        source: None,
+        message: msg,
+        related_information: None,
+        tags: None,
+        data: None,
+    };
+
+    let uir = match uiua::Compiler::with_backend(uiua::NativeSys)
+        .pre_eval_mode(uiua::PreEvalMode::Lazy)
+        .load_str(text)
+        .map_err(data_flow::Error::from)
+        .and_then(|compiler| construct_uir(&compiler.finish()))
+    {
+        Ok(result) => result,
+        Err(data_flow::Error::UiuaError(err)) => {
+            return Ok(
+                if let uiua::UiuaErrorKind::Run { message, .. } = *err.kind
+                    && let Some(span) = message.span.code()
+                {
+                    let diag = mk_diag(&span, message.value, DiagnosticSeverity::ERROR);
+                    vec![diag]
+                } else {
+                    Vec::new()
+                },
+            );
+        }
+        _ => return Ok(Vec::new()),
+    };
+
     let tir = construct_tir(&uir);
 
     let mut diagnostics = Vec::new();
     if let Err(analysis::Error::FancyError(err)) = tir
         && let Some(span) = err.span.clone().code()
     {
-        let loc_to_pos = |loc: uiua::Loc| Position {
-            line: loc.line.saturating_sub(1) as u32,
-            character: loc.col.saturating_sub(1) as u32,
-        };
-
-        let mk_diag = |span: &uiua::CodeSpan, msg: String, severity| Diagnostic {
-            range: Range {
-                start: loc_to_pos(span.start),
-                end: loc_to_pos(span.end),
-            },
-            severity: Some(severity),
-            code: None,
-            code_description: None,
-            source: None,
-            message: msg,
-            related_information: None,
-            tags: None,
-            data: None,
-        };
-
         let (parent_msg, source_msg, input_msgs) = err.messages();
 
         diagnostics.push(mk_diag(&span, parent_msg, DiagnosticSeverity::ERROR));
