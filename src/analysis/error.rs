@@ -157,7 +157,7 @@ impl FancyError {
                 p.to_string(),
                 Box::new(s),
                 ins.into_iter()
-                    .map(|x| Box::new(x) as Box<dyn Msg>)
+                    .map(|x| Box::from(x) as Box<dyn Msg>)
                     .collect(),
             )
         }
