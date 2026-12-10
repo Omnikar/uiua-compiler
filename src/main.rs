@@ -243,7 +243,7 @@ fn run() -> Result<(), ProgramError> {
                 lsp::run_lsp().map_err(|e| ProgramError::Other(e.to_string()))
             }
             _ => {
-                Err(ProgramError::Other("This version of the compiler was built without LSP support".to_owned()))
+                Err(ProgramError::Other("This version of the compiler was built with the `lsp` feature disabled".to_owned()))
             }
         }
     } else {
