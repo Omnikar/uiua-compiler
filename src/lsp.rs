@@ -145,19 +145,18 @@ fn handle_message(
     Ok(false)
 }
 
-fn analyze(text: &str) -> Result<Vec<Diagnostic>, LspError> {
-    match std::panic::catch_unwind(|| analyze_inner(text)) {
-        Ok(res) => res,
-        Err(_) => Err(LspError::CompilerPanicked),
+fn loc_to_pos(loc: uiua::Loc) -> Position {
+    Position {
+        line: loc.line.saturating_sub(1).into(),
+        character: loc.col.saturating_sub(1).into(),
     }
 }
 
-fn analyze_inner(text: &str) -> Result<Vec<Diagnostic>, LspError> {
-    let loc_to_pos = |loc: uiua::Loc| Position {
-        line: loc.line.saturating_sub(1) as u32,
-        character: loc.col.saturating_sub(1) as u32,
-    };
+fn analyze(text: &str) -> Result<Vec<Diagnostic>, LspError> {
+    std::panic::catch_unwind(|| analyze_inner(text)).map_err(|_| LspError::CompilerPanicked)
+}
 
+fn analyze_inner(text: &str) -> Vec<Diagnostic> {
     let mk_diag = |span: &uiua::CodeSpan, msg: String, severity| Diagnostic {
         range: Range {
             start: loc_to_pos(span.start),
@@ -181,18 +180,16 @@ fn analyze_inner(text: &str) -> Result<Vec<Diagnostic>, LspError> {
     {
         Ok(result) => result,
         Err(data_flow::Error::UiuaError(err)) => {
-            return Ok(
-                if let uiua::UiuaErrorKind::Run { message, .. } = *err.kind
-                    && let Some(span) = message.span.code()
-                {
-                    let diag = mk_diag(&span, message.value, DiagnosticSeverity::ERROR);
-                    vec![diag]
-                } else {
-                    Vec::new()
-                },
-            );
+            return if let uiua::UiuaErrorKind::Run { message, .. } = *err.kind
+                && let Some(span) = message.span.code()
+            {
+                let diag = mk_diag(&span, message.value, DiagnosticSeverity::ERROR);
+                vec![diag]
+            } else {
+                Vec::new()
+            };
         }
-        _ => return Ok(Vec::new()),
+        _ => return Vec::new(),
     };
 
     let tir = construct_tir(&uir);
@@ -219,11 +216,11 @@ fn analyze_inner(text: &str) -> Result<Vec<Diagnostic>, LspError> {
                     input_msg.plain(),
                     DiagnosticSeverity::INFORMATION,
                 ));
-            };
+            }
         }
     }
 
-    Ok(diagnostics)
+    diagnostics
 }
 
 fn publish_diagnostics(
