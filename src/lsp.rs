@@ -12,12 +12,26 @@ use crate::{
     data_flow::{self, construct_uir},
 };
 
+#[derive(thiserror::Error, Debug)]
+pub enum LspError {
+    #[error("The compiler panicked")]
+    CompilerPanicked,
+    #[error("{0}")]
+    Other(#[from] Box<dyn std::error::Error>),
+}
+
+impl LspError {
+    fn other<E: std::error::Error + 'static>(err: E) -> Self {
+        Self::Other(Box::new(err))
+    }
+}
+
 struct Document {
     version: i32,
     text: String,
 }
 
-pub fn run_lsp() -> Result<(), Box<dyn std::error::Error>> {
+pub fn run_lsp() -> Result<(), LspError> {
     let (connection, io_threads) = Connection::stdio();
 
     let capabilities = ServerCapabilities {
@@ -25,7 +39,9 @@ pub fn run_lsp() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
 
-    connection.initialize(serde_json::to_value(capabilities)?)?;
+    connection
+        .initialize(serde_json::to_value(capabilities).unwrap())
+        .map_err(LspError::other)?;
 
     let mut documents = HashMap::new();
 
@@ -36,12 +52,13 @@ pub fn run_lsp() -> Result<(), Box<dyn std::error::Error>> {
                     break;
                 }
             }
+            Err(LspError::CompilerPanicked) => {}
             Err(e) => eprintln!("{e}"),
         }
     }
 
     drop(connection);
-    io_threads.join()?;
+    io_threads.join().map_err(LspError::other)?;
 
     Ok(())
 }
@@ -50,10 +67,13 @@ fn handle_message(
     msg: Message,
     documents: &mut HashMap<Uri, Document>,
     connection: &Connection,
-) -> Result<bool, Box<dyn std::error::Error>> {
+) -> Result<bool, LspError> {
     match msg {
         Message::Request(request) => {
-            if connection.handle_shutdown(&request)? {
+            if connection
+                .handle_shutdown(&request)
+                .map_err(LspError::other)?
+            {
                 return Ok(true);
             }
 
@@ -63,13 +83,17 @@ fn handle_message(
                 format!("Unsupported request: {}", request.method),
             );
 
-            connection.sender.send(response.into())?;
+            connection
+                .sender
+                .send(response.into())
+                .map_err(LspError::other)?;
         }
         Message::Response(_response) => {}
         Message::Notification(notification) => match &*notification.method {
             "textDocument/didOpen" => {
-                let params: DidOpenTextDocumentParams =
-                    notification.extract("textDocument/didOpen")?;
+                let params: DidOpenTextDocumentParams = notification
+                    .extract("textDocument/didOpen")
+                    .map_err(LspError::other)?;
 
                 let doc = params.text_document;
 
@@ -86,8 +110,9 @@ fn handle_message(
                 publish_diagnostics(diagnostics, doc.uri, doc.version, connection)?;
             }
             "textDocument/didChange" => {
-                let params: DidChangeTextDocumentParams =
-                    notification.extract("textDocument/didChange")?;
+                let params: DidChangeTextDocumentParams = notification
+                    .extract("textDocument/didChange")
+                    .map_err(LspError::other)?;
 
                 let doc = &params.text_document;
 
@@ -106,8 +131,9 @@ fn handle_message(
                 publish_diagnostics(diagnostics, doc.uri.clone(), doc.version, connection)?;
             }
             "textDocument/didClose" => {
-                let params: DidCloseTextDocumentParams =
-                    notification.extract("textDocument/didClose")?;
+                let params: DidCloseTextDocumentParams = notification
+                    .extract("textDocument/didClose")
+                    .map_err(LspError::other)?;
 
                 documents.remove(&params.text_document.uri);
             }
@@ -119,18 +145,14 @@ fn handle_message(
     Ok(false)
 }
 
-#[derive(thiserror::Error, Debug)]
-#[error("The compiler panicked")]
-struct CompilerPanicked;
-
-fn analyze(text: &str) -> Result<Vec<Diagnostic>, Box<dyn std::error::Error>> {
+fn analyze(text: &str) -> Result<Vec<Diagnostic>, LspError> {
     match std::panic::catch_unwind(|| analyze_inner(text)) {
         Ok(res) => res,
-        Err(_) => Err(Box::new(CompilerPanicked)),
+        Err(_) => Err(LspError::CompilerPanicked),
     }
 }
 
-fn analyze_inner(text: &str) -> Result<Vec<Diagnostic>, Box<dyn std::error::Error>> {
+fn analyze_inner(text: &str) -> Result<Vec<Diagnostic>, LspError> {
     let loc_to_pos = |loc: uiua::Loc| Position {
         line: loc.line.saturating_sub(1) as u32,
         character: loc.col.saturating_sub(1) as u32,
@@ -209,12 +231,15 @@ fn publish_diagnostics(
     uri: Uri,
     version: i32,
     connection: &Connection,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), LspError> {
     let params = PublishDiagnosticsParams::new(uri, diagnostics, Some(version));
 
     let notification = Notification::new("textDocument/publishDiagnostics".to_owned(), params);
 
-    connection.sender.send(notification.into())?;
+    connection
+        .sender
+        .send(notification.into())
+        .map_err(LspError::other)?;
 
     Ok(())
 }

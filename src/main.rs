@@ -86,6 +86,10 @@ enum ProgramError {
     #[error("{0}")]
     DeserializeError(#[from] ron::error::SpannedError),
 
+    #[cfg(feature = "lsp")]
+    #[error("{0}")]
+    LspError(#[from] lsp::LspError),
+
     #[error("{0}")]
     Other(String),
 }
@@ -240,7 +244,7 @@ fn run() -> Result<(), ProgramError> {
     if args.lsp {
         cfg_select! {
             feature = "lsp" => {
-                lsp::run_lsp().map_err(|e| ProgramError::Other(e.to_string()))
+                lsp::run_lsp().map_err(ProgramError::from)
             }
             _ => {
                 Err(ProgramError::Other("This version of the compiler was built with the `lsp` feature disabled".to_owned()))
