@@ -43,13 +43,13 @@ lsp-server = { version = "0.10.0", optional = true }
 lsp-types = { version = "0.97.0", optional = true }
 serde_json = { version = "1", optional = true }
 strip-ansi-escapes = { version = "0.2.1", optional = true }
-open = "5.4.5"
-axum = { version = "0.8.9", features = ["ws"] }
-tokio = "1.54.1"
+open = { version = "5.4.5", optional = true }
+axum = { version = "0.8.9", features = ["ws"], optional = true }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"], optional = true }
 
 [features]
 default = ["lsp"]
-lsp = ["dep:lsp-server", "dep:lsp-types", "dep:serde_json", "dep:strip-ansi-escapes"]
+lsp = ["dep:lsp-server", "dep:lsp-types", "dep:serde_json", "dep:strip-ansi-escapes", "dep:open", "dep:axum", "dep:tokio"]
 
 [profile.release]
 opt-level = "s"
