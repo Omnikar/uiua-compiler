@@ -114,7 +114,7 @@ fn handle_message(
                     .extract("textDocument/didChange")
                     .map_err(LspError::other)?;
 
-                let doc = &params.text_document;
+                let doc = params.text_document;
 
                 let Some(change) = params.content_changes.into_iter().last() else {
                     return Ok(false);
