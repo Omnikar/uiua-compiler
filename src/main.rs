@@ -26,17 +26,20 @@ use std::path::PathBuf;
 struct Args {
     #[arg(
         help = "Input file path (- for stdin)",
-        required_unless_present = "lsp",
-        conflicts_with = "lsp"
+        required_unless_present = "lsp"
     )]
     filepath: Option<String>,
-    #[arg(short, help = "Output file path", conflicts_with = "lsp")]
+    #[arg(short, help = "Output file path")]
     output: Option<String>,
     // TODO: Eventually change the default to executable
     // TODO: Infer based on output filename extension when not provided
-    #[arg(long, value_enum, default_value_t = EmitFormat::Uir, conflicts_with = "lsp")]
+    #[arg(long, value_enum, default_value_t = EmitFormat::Uir)]
     emit: EmitFormat,
-    #[arg(long, help = "Run language server")]
+    #[arg(
+        long,
+        help = "Run language server",
+        conflicts_with_all = ["filepath", "output", "emit"]
+    )]
     lsp: bool,
 }
 
