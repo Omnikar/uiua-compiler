@@ -17,6 +17,7 @@ mod analysis;
 
 #[cfg(feature = "lsp")]
 mod lsp;
+mod graph_view;
 
 use clap::Parser;
 use std::io::{Read, Write};

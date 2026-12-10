@@ -10,6 +10,7 @@ use lsp_types::{
 use crate::{
     analysis::{self, construct_tir, error::Msg},
     data_flow::{self, construct_uir},
+    graph_view::Viewer,
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -45,8 +46,10 @@ pub fn run_lsp() -> Result<(), LspError> {
 
     let mut documents = HashMap::new();
 
+    let viewer = Viewer::new();
+
     for msg in &connection.receiver {
-        match handle_message(msg, &mut documents, &connection) {
+        match handle_message(msg, &mut documents, &connection, &viewer) {
             Ok(should_exit) => {
                 if should_exit {
                     break;
@@ -67,6 +70,7 @@ fn handle_message(
     msg: Message,
     documents: &mut HashMap<Uri, Document>,
     connection: &Connection,
+    viewer: &Viewer,
 ) -> Result<bool, LspError> {
     match msg {
         Message::Request(request) => {
