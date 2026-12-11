@@ -84,14 +84,32 @@ async fn handshake() -> impl IntoResponse {
 const INDEX: &str = r#"
 <!DOCTYPE html>
 <html>
-    <head><title>uiuac-lsp</title></head>
+    <head>
+        <title>uiuac-lsp</title>
+         <style>
+            html, body {
+                margin: 0;
+                padding: 0;
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
+            }
+            svg {
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100vw;
+                height: 100vh;
+                display: block;
+            }
+        </style>
+    </head>
     <body>
-        <h1 id="t">Current time will be here</h1>
-        <svg width="100vw" height="100vh" id="s"></svg>
+        <svg></svg>
         <script>
             const ws = new WebSocket(`/ws`);
             ws.onmessage = (event) => {
-                const s = document.getElementById('s');
+                const s = document.querySelector("svg");
                 s.outerHTML = event.data;
             };
         </script>
@@ -99,4 +117,4 @@ const INDEX: &str = r#"
 </html>
 "#;
 
-const NO_SVG: &str = r"<text>No informationt to display.</text>";
+const NO_SVG: &str = r#"<svg><text x="20" y="40">No informationt to display.</text></svg>"#;
