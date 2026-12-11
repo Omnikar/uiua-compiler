@@ -1,3 +1,5 @@
+mod graph_view;
+
 use std::collections::HashMap;
 
 use lsp_server::{Connection, ErrorCode, Message, Notification, Response};
@@ -10,8 +12,8 @@ use lsp_types::{
 use crate::{
     analysis::{self, construct_tir, error::Msg},
     data_flow::{self, construct_uir},
-    graph_view::Viewer,
 };
+use graph_view::Viewer;
 
 #[derive(thiserror::Error, Debug)]
 pub enum LspError {

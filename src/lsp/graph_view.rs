@@ -1,5 +1,3 @@
-use std::thread::{self};
-
 use axum::{
     Router,
     extract::{
@@ -9,6 +7,7 @@ use axum::{
     response::{Html, IntoResponse},
     routing::get,
 };
+use std::thread;
 use tokio::{
     runtime::Runtime,
     sync::{oneshot, watch},
