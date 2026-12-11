@@ -42,6 +42,8 @@ struct Args {
         conflicts_with_all = ["filepath", "output", "emit"]
     )]
     lsp: bool,
+    #[arg(long, help = "Open graph viewer on LSP startup", requires = "lsp")]
+    open_graph: bool,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,7 +250,7 @@ fn run() -> Result<(), ProgramError> {
     if args.lsp {
         cfg_select! {
             feature = "lsp" => {
-                lsp::run_lsp().map_err(ProgramError::from)
+                lsp::run_lsp(args.open_graph).map_err(ProgramError::from)
             }
             _ => {
                 Err(ProgramError::Other("This version of the compiler was built with the `lsp` feature disabled".to_owned()))

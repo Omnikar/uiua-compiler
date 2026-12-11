@@ -77,43 +77,7 @@ async fn handle_socket(mut socket: WebSocket, mut svg_rx: watch::Receiver<Option
 }
 
 async fn handshake() -> impl IntoResponse {
-    Html(INDEX)
+    Html(include_str!("index.html"))
 }
-
-const INDEX: &str = r#"
-<!DOCTYPE html>
-<html>
-    <head>
-        <title>uiuac-lsp</title>
-         <style>
-            html, body {
-                margin: 0;
-                padding: 0;
-                width: 100%;
-                height: 100%;
-                overflow: hidden;
-            }
-            svg {
-                position: fixed;
-                top: 0;
-                left: 0;
-                width: 100vw;
-                height: 100vh;
-                display: block;
-            }
-        </style>
-    </head>
-    <body>
-        <svg></svg>
-        <script>
-            const ws = new WebSocket(`/ws`);
-            ws.onmessage = (event) => {
-                const s = document.querySelector("svg");
-                s.outerHTML = event.data;
-            };
-        </script>
-    </body>
-</html>
-"#;
 
 const NO_SVG: &str = r#"<svg><text x="20" y="40">No information to display.</text></svg>"#;

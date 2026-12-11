@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Response};
 use lsp_types::{
     Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, Position, PublishDiagnosticsParams, Range, ServerCapabilities,
-    TextDocumentSyncCapability, TextDocumentSyncKind, Uri,
+    DidOpenTextDocumentParams, ExecuteCommandOptions, ExecuteCommandParams, Position,
+    PublishDiagnosticsParams, Range, ServerCapabilities, TextDocumentSyncCapability,
+    TextDocumentSyncKind, Uri, WorkDoneProgressOptions,
+    request::{ExecuteCommand, Request},
 };
 
 use crate::{
@@ -34,11 +36,15 @@ struct Document {
     text: String,
 }
 
-pub fn run_lsp() -> Result<(), LspError> {
+pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
     let (connection, io_threads) = Connection::stdio();
 
     let capabilities = ServerCapabilities {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        execute_command_provider: Some(ExecuteCommandOptions {
+            commands: vec!["uiuac.open_graph_view".to_owned()],
+            work_done_progress_options: WorkDoneProgressOptions::default(),
+        }),
         ..Default::default()
     };
 
@@ -48,10 +54,10 @@ pub fn run_lsp() -> Result<(), LspError> {
 
     let mut documents = HashMap::new();
 
-    let viewer = Viewer::new();
+    let mut viewer = run_viewer.then(Viewer::new);
 
     for msg in &connection.receiver {
-        match handle_message(msg, &mut documents, &connection, &viewer) {
+        match handle_message(msg, &mut documents, &connection, &mut viewer) {
             Ok(should_exit) => {
                 if should_exit {
                     break;
@@ -72,7 +78,7 @@ fn handle_message(
     msg: Message,
     documents: &mut HashMap<Uri, Document>,
     connection: &Connection,
-    viewer: &Viewer,
+    viewer: &mut Option<Viewer>,
 ) -> Result<bool, LspError> {
     match msg {
         Message::Request(request) => {
@@ -83,11 +89,28 @@ fn handle_message(
                 return Ok(true);
             }
 
-            let response = Response::new_err(
-                request.id,
-                ErrorCode::MethodNotFound as i32,
-                format!("Unsupported request: {}", request.method),
-            );
+            let response = if request.method == ExecuteCommand::METHOD {
+                let (id, params) = request
+                    .extract::<ExecuteCommandParams>(ExecuteCommand::METHOD)
+                    .unwrap();
+                match params.command.as_str() {
+                    "uiuac.open_graph_view" => {
+                        *viewer = Some(Viewer::new());
+                        Response::new_ok(id, serde_json::Value::Null)
+                    }
+                    _ => Response::new_err(
+                        id,
+                        ErrorCode::MethodNotFound as i32,
+                        format!("Command does not exist: {}", params.command),
+                    ),
+                }
+            } else {
+                Response::new_err(
+                    request.id,
+                    ErrorCode::MethodNotFound as i32,
+                    format!("Unsupported request: {}", request.method),
+                )
+            };
 
             connection
                 .sender
@@ -135,8 +158,10 @@ fn handle_message(
                 stored_doc.text = change.text;
                 stored_doc.version = doc.version;
 
-                if let Some(svg) = data_flow(&stored_doc.text) {
-                    let _ = viewer.update_svg(svg);
+                if let Some(vw) = viewer
+                    && let Some(svg) = data_flow(&stored_doc.text)
+                {
+                    let _ = vw.update_svg(svg);
                 }
 
                 if let Ok(diagnostics) = analyze(&stored_doc.text) {
