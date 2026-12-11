@@ -101,7 +101,7 @@ fn handle_message(
 
                 let doc = params.text_document;
 
-                let diagnostics = analyze(&doc.text)?;
+                let diagnostics = analyze(&doc.text);
 
                 documents.insert(
                     doc.uri.clone(),
@@ -111,7 +111,9 @@ fn handle_message(
                     },
                 );
 
-                publish_diagnostics(diagnostics, doc.uri, doc.version, connection)?;
+                if let Ok(diagnostics) = diagnostics {
+                    publish_diagnostics(diagnostics, doc.uri, doc.version, connection)?;
+                }
             }
             "textDocument/didChange" => {
                 let params: DidChangeTextDocumentParams = notification
@@ -131,8 +133,13 @@ fn handle_message(
                 stored_doc.text = change.text;
                 stored_doc.version = doc.version;
 
-                let diagnostics = analyze(&stored_doc.text)?;
-                publish_diagnostics(diagnostics, doc.uri.clone(), doc.version, connection)?;
+                if let Some(svg) = data_flow(&stored_doc.text) {
+                    let _ = viewer.update_svg(svg);
+                }
+
+                if let Ok(diagnostics) = analyze(&stored_doc.text) {
+                    publish_diagnostics(diagnostics, doc.uri.clone(), doc.version, connection)?;
+                }
             }
             "textDocument/didClose" => {
                 let params: DidCloseTextDocumentParams = notification
@@ -243,4 +250,151 @@ fn publish_diagnostics(
         .map_err(LspError::other)?;
 
     Ok(())
+}
+
+fn display_uir_node(node: &crate::uir::Node) -> String {
+    use crate::uir::Node as N;
+    use crate::uir::Prim as P;
+    match node {
+        N::Input | N::Output => String::new(),
+        N::Constant(value) => value.to_string(),
+        N::FuncPrim(prim) => match prim {
+            P::Prim(prim) => prim.to_string(),
+            P::Impl(impl_prim) => format!("{impl_prim:?}"),
+        },
+        N::ModPrim(prim, functions) => match prim {
+            P::Prim(prim) => match functions
+                .iter()
+                .map(|func| {
+                    if func.graph.node_count() == 3 {
+                        for node in func.graph.node_weights() {
+                            if !matches!(node, N::Input | N::Output) {
+                                return Some(display_uir_node(node));
+                            }
+                        }
+                        None
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Option<String>>()
+            {
+                Some(funcs_str) => format!("{prim}{funcs_str}"),
+                None => format!("{prim}(…)"),
+            },
+            P::Impl(impl_prim) => format!("{impl_prim:?}(…)"),
+        },
+        N::Call(function) => match &function.id {
+            uiua::FunctionId::Primitive(prim) => prim.to_string(),
+            uiua::FunctionId::Named(name) => name.to_string(),
+            _ => String::new(),
+        },
+    }
+}
+
+pub fn data_flow(text: &str) -> Option<String> {
+    use graphlay::{Edge, GraphBuilder, LayoutOptions, Node, PortHint, Size, layout, svg};
+
+    let uir = uiua::Compiler::with_backend(uiua::NativeSys)
+        .pre_eval_mode(uiua::PreEvalMode::Lazy)
+        .load_str(text)
+        .map_err(data_flow::Error::from)
+        .and_then(|compiler| construct_uir(&compiler.finish()))
+        .ok()?;
+
+    let (func, _span_i) = uir.main?;
+
+    let mut builder = GraphBuilder::new();
+
+    let mut node_mapping = std::collections::HashMap::new();
+    let mut outs_counts = std::collections::HashMap::new();
+    let mut ins_counts = std::collections::HashMap::new();
+    for node_idx in func.graph.node_indices() {
+        let label = display_uir_node(&func.graph[node_idx]);
+        let new_node_id = builder.add_node(Node {
+            size: Size::new(120.0, 52.0),
+            key: Some(label),
+            ..Default::default()
+        });
+        node_mapping.insert(node_idx, new_node_id);
+
+        let n_outs = func
+            .graph
+            .edges_directed(node_idx, petgraph::Direction::Incoming)
+            .map(|e| e.weight().0)
+            .max()
+            .map_or(0, |x| x + 1);
+        outs_counts.insert(node_idx, n_outs);
+        let n_ins = func.graph.edges(node_idx).count();
+        ins_counts.insert(node_idx, n_ins);
+    }
+
+    for edge_idx in func.graph.edge_indices() {
+        let (receiver, source) = func.graph.edge_endpoints(edge_idx).unwrap();
+        let n_outs = outs_counts[&source];
+        let n_ins = ins_counts[&receiver];
+        let (out_i, in_i) = func.graph[edge_idx];
+        #[expect(clippy::cast_precision_loss)]
+        let port_pos = |num: usize, i: usize| {
+            let num = num as f64 - 1.0;
+            let i = i as f64;
+            0.6 * 2.0 * (i - num / 2.0) / num.max(1.0)
+        };
+
+        let a = node_mapping[&source];
+        let b = node_mapping[&receiver];
+        builder.add_edge(Edge {
+            source_port: Some(PortHint::Offset {
+                side: graphlay::Side::Bottom,
+                t: port_pos(n_outs, out_i),
+            }),
+            target_port: Some(PortHint::Offset {
+                side: graphlay::Side::Top,
+                t: port_pos(n_ins, in_i),
+            }),
+            ..Edge::new(a, b)
+        });
+    }
+
+    let graph = builder.build();
+
+    let mut options = LayoutOptions::layered_default();
+    options.direction = graphlay::Direction::TopBottom;
+    // options.wrap.viewport_aspect = 16.0 / 9.0;
+    // options.tuning.wrap.min_gain = 1.05;
+    // options.tuning.wrap.max_rows = 6;
+    options.coords.branch_style = graphlay::BranchStyle::Symmetric;
+    options.coords.branch_bands = false;
+    options.effort = graphlay::Effort::Thorough;
+    // options.seed = 0;
+    let mut drawing = layout(&graph, &options).unwrap();
+    // for placement in &drawing.nodes {
+    //     eprintln!(
+    //         "({:.0}, {:.0}) in layer {:?}",
+    //         placement.center.x, placement.center.y, placement.rank
+    //     );
+    // }
+    // for route in &drawing.edges {
+    //     eprintln!("{:?}: {} points", route.kind, route.points.len());
+    // }
+    let y_sum = drawing.bounds.min.y + drawing.bounds.max.y;
+
+    for node in &mut drawing.nodes {
+        node.center.y = y_sum - node.center.y;
+    }
+
+    for edge in &mut drawing.edges {
+        for point in &mut edge.points {
+            point.y = y_sum - point.y;
+        }
+    }
+
+    let scene = svg::sketch_scene(&graph, &drawing, &svg::SketchOptions::default());
+    let output = svg::render(
+        &scene,
+        &svg::Theme::default(),
+        &svg::HeuristicMeasurer::new(),
+    );
+
+    Some(output)
 }

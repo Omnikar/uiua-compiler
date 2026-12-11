@@ -117,4 +117,4 @@ const INDEX: &str = r#"
 </html>
 "#;
 
-const NO_SVG: &str = r#"<svg><text x="20" y="40">No informationt to display.</text></svg>"#;
+const NO_SVG: &str = r#"<svg><text x="20" y="40">No information to display.</text></svg>"#;
