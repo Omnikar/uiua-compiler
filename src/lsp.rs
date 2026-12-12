@@ -1,4 +1,5 @@
 mod graph_view;
+mod graph_builder;
 
 use std::collections::HashMap;
 
@@ -14,6 +15,7 @@ use lsp_types::{
 use crate::{
     analysis::{self, construct_tir, error::Msg},
     data_flow::{self, construct_uir},
+    lsp::graph_builder::Graph,
 };
 use graph_view::Viewer;
 
@@ -331,18 +333,19 @@ pub fn data_flow(text: &str) -> Option<String> {
 
     let (func, _span_i) = uir.main?;
 
-    let mut builder = GraphBuilder::new();
-
+    // let mut builder = GraphBuilder::new();
+    let mut builder = Graph::new();
     let mut node_mapping = std::collections::HashMap::new();
     let mut outs_counts = std::collections::HashMap::new();
     let mut ins_counts = std::collections::HashMap::new();
     for node_idx in func.graph.node_indices() {
         let label = display_uir_node(&func.graph[node_idx]);
-        let new_node_id = builder.add_node(Node {
-            size: Size::new(120.0, 52.0),
-            key: Some(label),
-            ..Default::default()
-        });
+        // let new_node_id = builder.add_node(Node {
+        //     size: Size::new(120.0, 52.0),
+        //     key: Some(label),
+        //     ..Default::default()
+        // });
+        let new_node_id = builder.add_node(label);
         node_mapping.insert(node_idx, new_node_id);
 
         let n_outs = func
@@ -361,40 +364,52 @@ pub fn data_flow(text: &str) -> Option<String> {
         let n_outs = outs_counts[&source];
         let n_ins = ins_counts[&receiver];
         let (out_i, in_i) = func.graph[edge_idx];
-        #[expect(clippy::cast_precision_loss)]
+        // #[expect(clippy::cast_precision_loss)]
+        // let port_pos = |num: usize, i: usize| {
+        //     let num = num as f64 - 1.0;
+        //     let i = i as f64;
+        //     0.6 * 2.0 * (i - num / 2.0) / num.max(1.0)
+        // };
         let port_pos = |num: usize, i: usize| {
-            let num = num as f64 - 1.0;
-            let i = i as f64;
-            0.6 * 2.0 * (i - num / 2.0) / num.max(1.0)
+            let i: isize = i.try_into().unwrap();
+            let num: isize = num.try_into().unwrap();
+            let mut x = i - num / 2;
+            if num % 2 == 0 && x >= 0 {
+                x += 1;
+            }
+            x
         };
-
+        // i - floor(num/2)
+        // if (even && <= 0) -1
         let a = node_mapping[&source];
         let b = node_mapping[&receiver];
-        builder.add_edge(Edge {
-            source_port: Some(PortHint::Offset {
-                side: graphlay::Side::Bottom,
-                t: port_pos(n_outs, out_i),
-            }),
-            target_port: Some(PortHint::Offset {
-                side: graphlay::Side::Top,
-                t: port_pos(n_ins, in_i),
-            }),
-            ..Edge::new(a, b)
-        });
+        // builder.add_edge(Edge {
+        //     source_port: Some(PortHint::Offset {
+        //         side: graphlay::Side::Bottom,
+        //         t: port_pos(n_outs, out_i),
+        //     }),
+        //     target_port: Some(PortHint::Offset {
+        //         side: graphlay::Side::Top,
+        //         t: port_pos(n_ins, in_i),
+        //     }),
+        //     ..Edge::new(a, b)
+        // });
+        builder.add_edge(a, b, port_pos(n_outs, out_i), port_pos(n_ins, in_i));
     }
 
-    let graph = builder.build();
+    // let graph = builder.build().unwrap();
 
-    let mut options = LayoutOptions::layered_default();
-    options.direction = graphlay::Direction::TopBottom;
+    // let mut options = LayoutOptions::layered_default();
+    // options.direction = graphlay::Direction::TopBottom;
     // options.wrap.viewport_aspect = 16.0 / 9.0;
     // options.tuning.wrap.min_gain = 1.05;
     // options.tuning.wrap.max_rows = 6;
-    options.coords.branch_style = graphlay::BranchStyle::Symmetric;
-    options.coords.branch_bands = false;
-    options.effort = graphlay::Effort::Thorough;
+    // options.coords.branch_style = graphlay::BranchStyle::Symmetric;
+    // options.coords.branch_bands = false;
+    // options.effort = graphlay::Effort::Thorough;
     // options.seed = 0;
-    let mut drawing = layout(&graph, &options).unwrap();
+    // let mut drawing = layout(&graph, &options).unwrap();
+
     // for placement in &drawing.nodes {
     //     eprintln!(
     //         "({:.0}, {:.0}) in layer {:?}",
@@ -404,24 +419,24 @@ pub fn data_flow(text: &str) -> Option<String> {
     // for route in &drawing.edges {
     //     eprintln!("{:?}: {} points", route.kind, route.points.len());
     // }
-    let y_sum = drawing.bounds.min.y + drawing.bounds.max.y;
+    // let y_sum = drawing.bounds.min.y + drawing.bounds.max.y;
 
-    for node in &mut drawing.nodes {
-        node.center.y = y_sum - node.center.y;
-    }
+    // for node in &mut drawing.nodes {
+    // node.center.y = y_sum - node.center.y;
+    // }
 
-    for edge in &mut drawing.edges {
-        for point in &mut edge.points {
-            point.y = y_sum - point.y;
-        }
-    }
+    // for edge in &mut drawing.edges {
+    // for point in &mut edge.points {
+    // point.y = y_sum - point.y;
+    // }
+    // }
 
-    let scene = svg::sketch_scene(&graph, &drawing, &svg::SketchOptions::default());
-    let output = svg::render(
-        &scene,
-        &svg::Theme::default(),
-        &svg::HeuristicMeasurer::new(),
-    );
-
+    // let scene = svg::sketch_scene(&graph, &drawing, &svg::SketchOptions::default());
+    // let output = svg::render(
+    // &scene,
+    // &svg::Theme::default(),
+    // &svg::HeuristicMeasurer::new(),
+    // );
+    let output = builder.build();
     Some(output)
 }

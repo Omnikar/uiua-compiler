@@ -1,0 +1,124 @@
+use std::{io::Write, process::Stdio};
+
+use itertools::Itertools;
+
+pub struct Graph {
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+}
+impl Graph {
+    pub fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            edges: Vec::new(),
+        }
+    }
+    pub fn add_node(&mut self, label: String) -> usize {
+        self.nodes.push(Node {
+            label,
+            side_ports: 0,
+            id: self.nodes.len(),
+        });
+        self.nodes.len() - 1
+    }
+    pub fn add_edge(&mut self, from: usize, to: usize, from_offset: isize, to_offset: isize) {
+        self.edges.push(Edge {
+            from,
+            to,
+            from_offset,
+            to_offset,
+        });
+        self.nodes[from].side_ports = self.nodes[from].side_ports.max(from_offset.unsigned_abs());
+        self.nodes[to].side_ports = self.nodes[to].side_ports.max(to_offset.unsigned_abs());
+    }
+    fn dot_str(&self) -> String {
+        let inner: String = self
+            .nodes
+            .iter()
+            .map(Node::dot_str)
+            .chain(self.edges.iter().map(Edge::dot_str))
+            .intersperse("\n".to_owned())
+            .collect();
+        format!(
+            r"
+digraph structs {{
+    rankdir=BT;
+    node [shape=plaintext]
+    {inner}
+}}
+"
+        )
+    }
+    pub fn build(&self) -> String {
+        let mut dot = std::process::Command::new("dot")
+            .arg("-Tsvg")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if let Some(mut stdin) = dot.stdin.take() {
+            stdin.write_all(self.dot_str().as_bytes());
+        }
+        let output = dot.wait_with_output().unwrap();
+        if output.status.success() {
+            return String::from_utf8(output.stdout).unwrap();
+        }
+        "".to_string()
+        // eprintln!("{}", self.dot_str());
+        // String::new()
+    }
+}
+struct Node {
+    label: String,
+    side_ports: usize,
+    id: usize,
+}
+impl Node {
+    fn dot_str(&self) -> String {
+        let mut cells = Vec::new();
+        for i in (1..=self.side_ports).rev() {
+            cells.push(format!(r#"<TD PORT="f_{i}"></TD>"#));
+        }
+        cells.push(format!(r#"<TD PORT="f0">{}</TD>"#, self.label));
+        for i in 1..=self.side_ports {
+            cells.push(format!(r#"<TD PORT="f{i}"></TD>"#));
+        }
+        format!(
+            r#"
+s{} [label=<
+    <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0">
+      <TR>{}</TR>
+    </TABLE>>
+];
+"#,
+            self.id,
+            cells.join("")
+        )
+    }
+}
+
+struct Edge {
+    from: usize,
+    to: usize,
+    from_offset: isize,
+    to_offset: isize,
+}
+impl Edge {
+    fn dot_str(&self) -> String {
+        format!(
+            "s{}:f{} -> s{}:f{};",
+            self.from,
+            pos_str(self.from_offset),
+            self.to,
+            pos_str(self.to_offset)
+        )
+    }
+}
+
+fn pos_str(x: isize) -> String {
+    if x < 0 {
+        format!("_{}", x.abs())
+    } else {
+        x.to_string()
+    }
+}
