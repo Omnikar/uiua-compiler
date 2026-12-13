@@ -1,40 +1,49 @@
-use std::{io::Write, process::Stdio, string::FromUtf8Error};
+use std::{collections::HashMap, io::Write, process::Stdio};
 
 use itertools::Itertools;
 
 pub struct Graph {
-    nodes: Vec<Node>,
+    nodes: HashMap<String, Node>,
     edges: Vec<Edge>,
 }
 impl Graph {
     pub fn new() -> Self {
         Self {
-            nodes: Vec::new(),
+            nodes: HashMap::new(),
             edges: Vec::new(),
         }
     }
-    pub fn add_node(&mut self, label: String) -> usize {
-        self.nodes.push(Node {
-            label,
-            side_ports: 0,
-            id: self.nodes.len(),
-        });
-        self.nodes.len() - 1
+    pub fn add_node(&mut self, label: String, id: String) -> String {
+        if self.nodes.contains_key(&id) {
+            self.add_node(label, format!("{id}0"))
+        } else {
+            self.nodes.insert(
+                id.clone(),
+                Node {
+                    label,
+                    side_ports: 0,
+                    id: id.clone(),
+                },
+            );
+            id
+        }
     }
-    pub fn add_edge(&mut self, from: usize, to: usize, from_offset: isize, to_offset: isize) {
+    pub fn add_edge(&mut self, from: String, to: String, from_offset: isize, to_offset: isize) {
+        self.nodes.get_mut(&from).unwrap().side_ports =
+            self.nodes[&from].side_ports.max(from_offset.unsigned_abs());
+        self.nodes.get_mut(&to).unwrap().side_ports =
+            self.nodes[&to].side_ports.max(to_offset.unsigned_abs());
         self.edges.push(Edge {
             from,
             to,
             from_offset,
             to_offset,
         });
-        self.nodes[from].side_ports = self.nodes[from].side_ports.max(from_offset.unsigned_abs());
-        self.nodes[to].side_ports = self.nodes[to].side_ports.max(to_offset.unsigned_abs());
     }
-    fn dot_str(&self) -> String {
+    pub fn dot_str(&self) -> String {
         let inner: String = self
             .nodes
-            .iter()
+            .values()
             .map(Node::dot_str)
             .chain(self.edges.iter().map(Edge::dot_str))
             .intersperse("\n".to_owned())
@@ -72,7 +81,7 @@ digraph structs {{
 struct Node {
     label: String,
     side_ports: usize,
-    id: usize,
+    id: String,
 }
 impl Node {
     fn dot_str(&self) -> String {
@@ -99,8 +108,8 @@ s{} [label=<
 }
 
 struct Edge {
-    from: usize,
-    to: usize,
+    from: String,
+    to: String,
     from_offset: isize,
     to_offset: isize,
 }

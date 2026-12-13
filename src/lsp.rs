@@ -337,7 +337,13 @@ pub fn data_flow(text: &str) -> Option<String> {
     let mut ins_counts = std::collections::HashMap::new();
     for node_idx in func.graph.node_indices() {
         let label = display_uir_node(&func.graph[node_idx]);
-        let new_node_id = builder.add_node(label);
+        let new_node_id = builder.add_node(
+            label,
+            format!("{:?}", func.graph[node_idx])
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect(),
+        );
         node_mapping.insert(node_idx, new_node_id);
 
         let n_outs = func
@@ -365,10 +371,10 @@ pub fn data_flow(text: &str) -> Option<String> {
             }
             x
         };
-        let a = node_mapping[&source];
-        let b = node_mapping[&receiver];
+        let a = node_mapping[&source].clone();
+        let b = node_mapping[&receiver].clone();
         builder.add_edge(a, b, port_pos(n_outs, out_i), port_pos(n_ins, in_i));
     }
 
-    builder.build().ok()
+    Some(builder.dot_str())
 }

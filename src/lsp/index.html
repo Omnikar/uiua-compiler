@@ -21,12 +21,17 @@
         </style>
     </head>
     <body>
-        <svg></svg>
+        <svg id="graph"></svg>
+        <script src="/d3.v7.min.js"></script>
+        <script src="/graphviz.umd.js"></script>
+        <script src="/d3-graphviz.min.js"></script>
         <script>
+            const renderer = d3.select("#graph").graphviz()
+              .transition(() => d3.transition("t").duration(300))
+              .growEnteringEdges(true);
             const ws = new WebSocket(`/ws`);
             ws.onmessage = (event) => {
-                const s = document.querySelector("svg");
-                s.outerHTML = event.data;
+                renderer.renderDot(event.data);
             };
         </script>
     </body>
