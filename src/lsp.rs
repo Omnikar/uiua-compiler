@@ -1,19 +1,19 @@
 mod graph_view;
 
-use std::collections::HashMap;
-
 use lsp_server::{Connection, ErrorCode, Message, Notification, Response};
+use lsp_textdocument::TextDocuments;
 use lsp_types::{
-    Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, ExecuteCommandOptions, ExecuteCommandParams, Position,
-    PublishDiagnosticsParams, Range, ServerCapabilities, TextDocumentSyncCapability,
-    TextDocumentSyncKind, Uri, WorkDoneProgressOptions,
+    Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams, DidOpenTextDocumentParams,
+    ExecuteCommandOptions, ExecuteCommandParams, Position, PublishDiagnosticsParams, Range,
+    ServerCapabilities, TextDocumentSyncCapability, TextDocumentSyncKind, Uri,
+    WorkDoneProgressOptions,
     request::{ExecuteCommand, Request},
 };
 
 use crate::{
     analysis::{self, construct_tir, error::Msg},
     data_flow::{self, construct_uir},
+    uir,
 };
 use graph_view::Viewer;
 
@@ -31,16 +31,13 @@ impl LspError {
     }
 }
 
-struct Document {
-    version: i32,
-    text: String,
-}
-
 pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
     let (connection, io_threads) = Connection::stdio();
 
     let capabilities = ServerCapabilities {
-        text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        text_document_sync: Some(TextDocumentSyncCapability::Kind(
+            TextDocumentSyncKind::INCREMENTAL,
+        )),
         execute_command_provider: Some(ExecuteCommandOptions {
             commands: vec!["uiuac.open_graph_view".to_owned()],
             work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -52,7 +49,7 @@ pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
         .initialize(serde_json::to_value(capabilities).unwrap())
         .map_err(LspError::other)?;
 
-    let mut documents = HashMap::new();
+    let mut documents = TextDocuments::new();
 
     let mut viewer = run_viewer.then(Viewer::new);
 
@@ -76,7 +73,7 @@ pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
 
 fn handle_message(
     msg: Message,
-    documents: &mut HashMap<Uri, Document>,
+    documents: &mut TextDocuments,
     connection: &Connection,
     viewer: &mut Option<Viewer>,
 ) -> Result<bool, LspError> {
@@ -118,66 +115,53 @@ fn handle_message(
                 .map_err(LspError::other)?;
         }
         Message::Response(_response) => {}
-        Message::Notification(notification) => match &*notification.method {
-            "textDocument/didOpen" => {
-                let params: DidOpenTextDocumentParams = notification
-                    .extract("textDocument/didOpen")
-                    .map_err(LspError::other)?;
+        Message::Notification(notification) => {
+            documents.listen(&notification.method, &notification.params);
+            match &*notification.method {
+                "textDocument/didOpen" => {
+                    let params: DidOpenTextDocumentParams = notification
+                        .extract("textDocument/didOpen")
+                        .map_err(LspError::other)?;
 
-                let doc = params.text_document;
+                    let doc = params.text_document;
 
-                let diagnostics = analyze(&doc.text);
+                    let diagnostics = analyze(&doc.text);
 
-                documents.insert(
-                    doc.uri.clone(),
-                    Document {
-                        version: doc.version,
-                        text: doc.text,
-                    },
-                );
-
-                if let Ok(diagnostics) = diagnostics {
-                    publish_diagnostics(diagnostics, doc.uri, doc.version, connection)?;
+                    if let Ok(diagnostics) = diagnostics {
+                        publish_diagnostics(diagnostics, doc.uri, doc.version, connection)?;
+                    }
                 }
-            }
-            "textDocument/didChange" => {
-                let params: DidChangeTextDocumentParams = notification
-                    .extract("textDocument/didChange")
-                    .map_err(LspError::other)?;
+                "textDocument/didChange" => {
+                    let params: DidChangeTextDocumentParams = notification
+                        .extract("textDocument/didChange")
+                        .map_err(LspError::other)?;
 
-                let doc = params.text_document;
+                    let Some(last_change) = params.content_changes.into_iter().last() else {
+                        return Ok(false);
+                    };
 
-                let Some(change) = params.content_changes.into_iter().last() else {
-                    return Ok(false);
-                };
+                    let uri = &params.text_document.uri;
 
-                let Some(stored_doc) = documents.get_mut(&doc.uri) else {
-                    return Ok(false);
-                };
+                    let Some(doc) = documents.get_document(uri) else {
+                        return Ok(false);
+                    };
 
-                stored_doc.text = change.text;
-                stored_doc.version = doc.version;
+                    let content = doc.get_content(None);
 
-                if let Some(vw) = viewer
-                    && let Some(svg) = data_flow(&stored_doc.text)
-                {
-                    let _ = vw.update_svg(svg);
+                    if let Some(vw) = viewer
+                        && let Some(svg) = data_flow(content, last_change.range)
+                    {
+                        let _ = vw.update_svg(svg);
+                    }
+
+                    if let Ok(diagnostics) = analyze(content) {
+                        publish_diagnostics(diagnostics, uri.clone(), doc.version(), connection)?;
+                    }
                 }
-
-                if let Ok(diagnostics) = analyze(&stored_doc.text) {
-                    publish_diagnostics(diagnostics, doc.uri.clone(), doc.version, connection)?;
-                }
+                "exit" => return Ok(true),
+                _ => {}
             }
-            "textDocument/didClose" => {
-                let params: DidCloseTextDocumentParams = notification
-                    .extract("textDocument/didClose")
-                    .map_err(LspError::other)?;
-
-                documents.remove(&params.text_document.uri);
-            }
-            "exit" => return Ok(true),
-            _ => {}
-        },
+        }
     }
 
     Ok(false)
@@ -188,6 +172,16 @@ fn loc_to_pos(loc: uiua::Loc) -> Position {
         line: loc.line.saturating_sub(1).into(),
         character: loc.col.saturating_sub(1).into(),
     }
+}
+
+fn range_intersects_codespan(range: Range, span: &uiua::CodeSpan) -> bool {
+    span.contains_line_col(
+        range.start.line as usize + 1,
+        range.start.character as usize + 1,
+    ) || span.contains_line_col(
+        range.end.line as usize + 1,
+        range.end.character as usize + 1,
+    )
 }
 
 fn analyze(text: &str) -> Result<Vec<Diagnostic>, LspError> {
@@ -319,7 +313,60 @@ fn display_uir_node(node: &crate::uir::Node) -> String {
     }
 }
 
-pub fn data_flow(text: &str) -> Option<String> {
+fn collect_funcs_spans(uir: &uir::Uir) -> Vec<(&uir::Function, Vec<uiua::CodeSpan>)> {
+    let mut funcs = Vec::new();
+
+    for binding in &uir.bindings {
+        collect_funcs_spans_rec(&binding.func, &mut funcs);
+    }
+    if let Some((main, _)) = &uir.main {
+        collect_funcs_spans_rec(main, &mut funcs);
+    }
+
+    funcs
+        .into_iter()
+        .map(|(func, span_idxs)| {
+            (
+                func,
+                span_idxs
+                    .into_iter()
+                    .filter_map(|span_i| uir.spans[span_i].clone().code())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+fn collect_funcs_spans_rec<'a>(
+    func: &'a uir::Function,
+    vec: &mut Vec<(&'a uir::Function, Vec<usize>)>,
+) {
+    let mut spans = Vec::new();
+
+    for node_idx in func.graph.node_indices() {
+        use uir::Node as N;
+        match &func.graph[node_idx] {
+            N::Constant(_) | N::FuncPrim(_) | N::Call(_)
+                if let Some(span_i) = func.spans.get(&node_idx) =>
+            {
+                spans.push(*span_i);
+            }
+            N::ModPrim(_, functions) => {
+                for subfunc in functions {
+                    collect_funcs_spans_rec(subfunc, vec);
+                }
+                if let Some(span_i) = func.spans.get(&node_idx) {
+                    spans.push(*span_i);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    vec.push((func, spans));
+}
+
+pub fn data_flow(text: &str, change_range: Option<Range>) -> Option<String> {
     use graphlay::{Edge, GraphBuilder, LayoutOptions, Node, PortHint, Size, layout, svg};
 
     let uir = uiua::Compiler::with_backend(uiua::NativeSys)
@@ -329,7 +376,17 @@ pub fn data_flow(text: &str) -> Option<String> {
         .and_then(|compiler| construct_uir(&compiler.finish()))
         .ok()?;
 
-    let (func, _span_i) = uir.main?;
+    let func = change_range
+        .and_then(|change_range| {
+            let funcs_spans = collect_funcs_spans(&uir);
+            funcs_spans.into_iter().find_map(|(func, spans)| {
+                spans
+                    .into_iter()
+                    .any(|span| range_intersects_codespan(change_range, &span))
+                    .then_some(func)
+            })
+        })
+        .or(uir.main.as_ref().map(|(func, _)| func))?;
 
     let mut builder = GraphBuilder::new();
 

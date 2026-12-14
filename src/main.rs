@@ -2,8 +2,7 @@
 #![expect(
     clippy::items_after_statements,
     clippy::match_wildcard_for_single_variants,
-    clippy::needless_pass_by_value,
-    clippy::mutable_key_type
+    clippy::needless_pass_by_value
 )]
 
 mod generic_ir;
