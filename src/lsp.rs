@@ -185,7 +185,12 @@ fn range_intersects_codespan(range: Range, span: &uiua::CodeSpan) -> bool {
 }
 
 fn analyze(text: &str) -> Result<Vec<Diagnostic>, LspError> {
-    std::panic::catch_unwind(|| analyze_inner(text)).map_err(|_| LspError::CompilerPanicked)
+    let panic_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let result =
+        std::panic::catch_unwind(|| analyze_inner(text)).map_err(|_| LspError::CompilerPanicked);
+    std::panic::set_hook(panic_hook);
+    result
 }
 
 fn analyze_inner(text: &str) -> Vec<Diagnostic> {
