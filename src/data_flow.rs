@@ -276,6 +276,12 @@ fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Re
                 .extend(top_n(&func_graph.stack, func.sig.args()).to_vec());
             process_node(&func.node, func_graph)?;
         }
+        UNode::Mod(Pr::Above, funcs, _span) => {
+            let func = &funcs[0];
+            let saved = top_n(&func_graph.stack, func.sig.args()).to_vec();
+            process_node(&func.node, func_graph)?;
+            func_graph.stack.extend(saved);
+        }
         UNode::Mod(Pr::Both, funcs, _span) => {
             let func = &funcs[0];
             let saved = drain_top_n(&mut func_graph.stack, func.sig.args()).collect_vec();
