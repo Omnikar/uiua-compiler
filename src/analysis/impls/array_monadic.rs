@@ -28,7 +28,7 @@ pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, 
         V::Scalar(_) => A::Known {
             element_type: V::BOOL,
             value: types::ArrayValue {
-                shape: Vec::new(),
+                shape: vec![0],
                 data: Vec::new(),
             },
         },
