@@ -48,6 +48,9 @@ strip-ansi-escapes = { version = "0.2.1", optional = true }
 default = ["lsp"]
 lsp = ["dep:lsp-server", "dep:lsp-types", "dep:serde_json", "dep:strip-ansi-escapes"]
 
+[lints.clippy]
+mod_module_files = "deny"
+
 [profile.release]
 opt-level = "s"
 strip = true
