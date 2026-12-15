@@ -5,7 +5,7 @@ use types::ArrayInfo as A;
 use types::ScalarInfo as S;
 
 #[expect(clippy::unnecessary_wraps)]
-pub fn length(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<V, Error> {
+pub fn length(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
     Ok(V::Scalar(match input_info {
         V::Scalar(_) => S::Bool(Some(true)),
         V::Array(array) => match array.sym_shape().as_deref() {
@@ -23,10 +23,10 @@ pub fn length(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<V, Error> 
 }
 
 #[expect(clippy::unnecessary_wraps)]
-pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<V, Error> {
+pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
     Ok(V::Array(Box::new(match input_info {
         V::Scalar(_) => A::Known {
-            element_type: V::Scalar(S::Bool(None)),
+            element_type: V::BOOL,
             value: types::ArrayValue {
                 shape: Vec::new(),
                 data: Vec::new(),
@@ -42,7 +42,7 @@ pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<V, Error> {
                 .collect::<Option<Vec<_>>>()
             {
                 Some(shape) => A::Known {
-                    element_type: V::Scalar(S::Int(None, false)),
+                    element_type: V::INT,
                     value: types::ArrayValue {
                         shape: vec![shape.len()],
                         data: shape,
@@ -51,7 +51,7 @@ pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<V, Error> {
                 None => todo!(),
             },
             _ => A::Ranked {
-                element_type: V::Scalar(S::Int(None, false)),
+                element_type: V::INT,
                 shape: vec![Expr::new_var()],
             },
         },
@@ -61,7 +61,7 @@ pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<V, Error> {
     })))
 }
 
-pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<V, Error> {
+pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
     Ok(V::Array(Box::new(match input_info {
         V::Scalar(scalar) => match scalar {
             S::Bool(val) => match val {
@@ -116,4 +116,40 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<V, Error> {
         V::Struct(_) => todo!(),
         V::Enum(_) => todo!(),
     })))
+}
+
+pub fn row_annotator(
+    func_name: &'static str,
+    input_info: &ValueInfo,
+    ctx: AnalyzeContext,
+) -> Result<ValueInfo, Error> {
+    Ok(match input_info {
+        V::Scalar(_) => V::Scalar(S::Bool(Some(false))),
+        V::Array(array) => match array.sym_shape().as_deref() {
+            Some([len, ..]) => V::Array(Box::new(A::Ranked {
+                element_type: V::INT,
+                shape: vec![len.clone()],
+            })),
+            _ => ctx.error(ErrorKind::Unranked(func_name))?,
+        },
+        V::Map(_) => todo!(),
+        V::Struct(_) => todo!(),
+        V::Enum(_) => todo!(),
+    })
+}
+
+pub fn rise(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
+    row_annotator("rise", input_info, ctx)
+}
+
+pub fn fall(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
+    row_annotator("fall", input_info, ctx)
+}
+
+pub fn classify(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
+    row_annotator("classify", input_info, ctx)
+}
+
+pub fn occurrences(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
+    row_annotator("occurrences", input_info, ctx)
 }

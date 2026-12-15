@@ -151,6 +151,9 @@ pub enum ValueInfo {
 }
 
 impl ValueInfo {
+    pub const BOOL: ValueInfo = ValueInfo::Scalar(types::ScalarInfo::Bool(None));
+    pub const INT: ValueInfo = ValueInfo::Scalar(types::ScalarInfo::Int(None, false));
+
     pub fn scalar_type(&self) -> Option<types::ScalarInfo> {
         match self {
             ValueInfo::Scalar(scalar) => Some(*scalar),
