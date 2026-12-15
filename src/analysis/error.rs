@@ -33,6 +33,10 @@ pub enum ErrorKind {
     Unranked(&'static str),
     #[error("Cannot take the {0} of a character")]
     ExpectedNumber(&'static str, Rc<str>),
+    #[error("Unexpected type: {1}")]
+    ExpectedInteger(&'static str, Rc<str>),
+    #[error("Unexpected rank: {1}")]
+    UnexpectedRank(&'static str, usize, usize),
     #[error("Incompatible types: {1} and {2}")]
     IncompatibleTypes(&'static str, Rc<str>, Rc<str>),
     #[error("Incompatible shapes: {0} and {1}")]
@@ -177,6 +181,22 @@ impl FancyError {
                 &self.kind,
                 |c| format!("{} expects numbers", capitalize(name).fg(c)),
                 [move |c| format!("{} produced here", capitalize(&input).fg(c))],
+            ),
+            Ek::ExpectedInteger(name, input) => conv(
+                &self.kind,
+                |c| format!("{} expects integers", capitalize(name).fg(c)),
+                [move |c| format!("{} produced here", capitalize(&input).fg(c))],
+            ),
+            Ek::UnexpectedRank(name, found, expected) => conv(
+                &self.kind,
+                move |c| {
+                    format!(
+                        "{} expected an input of rank {}",
+                        capitalize(name).fg(c),
+                        expected.to_string().fg(c)
+                    )
+                },
+                [move |c| format!("Rank {} produced here", found.to_string().fg(c))],
             ),
             Ek::IncompatibleTypes(name, left, right) => conv(
                 &self.kind,

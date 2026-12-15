@@ -36,6 +36,7 @@ pub fn monadic_prim(prim: uir::Prim) -> Option<MonadicImplFn> {
             // Array
             Pr::Len => am::length,
             Pr::Shape => am::shape,
+            Pr::Range => am::range,
             _ => return None,
         },
         uir::Prim::Impl(impl_prim) => match impl_prim {
