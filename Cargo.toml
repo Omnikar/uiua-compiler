@@ -29,6 +29,7 @@ serde_with = "3"
 
 # Compilation
 inkwell = { version = "0.10.0", features = ["llvm22-1"] }
+tamago = "0.2.0"
 uiua = {
   git = "https://github.com/Omnikar/uiua",
   branch = "ron-compatible",

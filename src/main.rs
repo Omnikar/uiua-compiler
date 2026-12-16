@@ -14,6 +14,7 @@ mod tir;
 mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
+mod codegen;
 
 #[cfg(feature = "lsp")]
 mod lsp;
@@ -52,6 +53,7 @@ enum EmitFormat {
     Dot,
     Uir,
     Tir,
+    C,
     LlvmIr,
     Executable,
 }
@@ -112,6 +114,7 @@ enum LoweringState {
     Uasm(Box<uiua::Assembly>),
     Uir(Box<uir::Uir>),
     Tir(Box<tir::Tir>),
+    C(Box<tamago::Scope>),
     Dot(String),
 }
 impl LoweringState {
@@ -121,6 +124,7 @@ impl LoweringState {
             Self::Uasm(_) => EmitFormat::Uasm,
             Self::Uir(_) => EmitFormat::Uir,
             Self::Tir(_) => EmitFormat::Tir,
+            Self::C(_) => EmitFormat::C,
             Self::Dot(_) => EmitFormat::Dot,
         }
     }
@@ -170,9 +174,11 @@ impl LoweringState {
                 Self::Dot(result)
             }
             (Ls::Uir(uir), Ef::Tir) => Ls::Tir(Box::new(analysis::construct_tir(uir)?)),
+            (Ls::Tir(tir), Ef::C) => Ls::C(Box::new(codegen::tir_to_c(tir))),
             (Ls::Ua(_) | Ls::UaStr(_), ef) => self.convert_to(Ef::Uasm)?.convert_to(ef)?,
             (Ls::Uasm(_), ef) => self.convert_to(Ef::Uir)?.convert_to(ef)?,
             (Ls::Uir(_), ef) => self.convert_to(Ef::Tir)?.convert_to(ef)?,
+            (Ls::Tir(_), ef) => self.convert_to(Ef::C)?.convert_to(ef)?,
             _ => return Err(ProgramError::InvalidConversion(self.cur_format(), format)),
         })
     }
@@ -189,6 +195,9 @@ impl LoweringState {
             }
             Ls::Tir(tir) => {
                 writeln!(output, "{tir}")?;
+            }
+            Ls::C(c) => {
+                writeln!(output, "{c}")?;
             }
             Ls::Dot(s) => {
                 writeln!(output, "{s}")?;
@@ -260,6 +269,9 @@ fn run() -> Result<(), ProgramError> {
 }
 
 fn main() {
+    codegen::test();
+    return;
+
     let Err(err) = run() else { return };
 
     match err {
