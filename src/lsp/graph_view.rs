@@ -28,9 +28,9 @@ impl Viewer {
                 let app = Router::new()
                     .route("/", get(handshake))
                     .route("/ws", get(ws_requested))
-                    .route("/d3-graphviz.min.js", get(d3_gv_js))
-                    .route("/d3.v7.min.js", get(d3_js))
-                    .route("/graphviz.umd.js", get(wasm_gv_js))
+                    .route("/d3-graphviz.js", get(d3_gv_js))
+                    .route("/d3.js", get(d3_js))
+                    .route("/graphviz.js", get(wasm_gv_js))
                     .with_state(svg_rx);
                 let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
                 open::that("http://localhost:3000").unwrap();
@@ -85,15 +85,15 @@ async fn handshake() -> impl IntoResponse {
 }
 
 async fn d3_js() -> impl IntoResponse {
-    let code = include_str!("../../site/d3.v7.min.js");
+    let code = include_str!(concat!(env!("OUT_DIR"), "/js/d3.js"));
     ([(header::CONTENT_TYPE, "application/javascript")], code)
 }
 async fn wasm_gv_js() -> impl IntoResponse {
-    let code = include_str!("../../site/graphviz.umd.js");
+    let code = include_str!(concat!(env!("OUT_DIR"), "/js/graphviz.js"));
     ([(header::CONTENT_TYPE, "application/javascript")], code)
 }
 async fn d3_gv_js() -> impl IntoResponse {
-    let code = include_str!("../../site/d3-graphviz.min.js");
+    let code = include_str!(concat!(env!("OUT_DIR"), "/js/d3-graphviz.js"));
     ([(header::CONTENT_TYPE, "application/javascript")], code)
 }
 
