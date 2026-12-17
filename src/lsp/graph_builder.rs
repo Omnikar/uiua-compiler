@@ -94,7 +94,7 @@ impl Node {
         format!(
             r#"
 s{} [label=<
-    <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0">
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0">
       <TR>{}</TR>
     </TABLE>>
 ];
