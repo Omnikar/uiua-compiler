@@ -92,8 +92,8 @@ fn handle_message(
                 let (id, params) = request
                     .extract::<ExecuteCommandParams>(ExecuteCommand::METHOD)
                     .unwrap();
-                match params.command.as_str() {
-                    "uiuac.open_graph_view" => {
+                match params.command.as_str().strip_prefix(env!("CARGO_BIN_NAME")) {
+                    Some(".open_graph_view") => {
                         *viewer = Some(Viewer::new());
                         Response::new_ok(id, serde_json::Value::Null)
                     }
