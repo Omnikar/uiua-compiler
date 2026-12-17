@@ -81,7 +81,7 @@ async fn handle_socket(mut socket: WebSocket, mut svg_rx: watch::Receiver<Option
 }
 
 async fn handshake() -> impl IntoResponse {
-    Html(include_str!("index.html"))
+    Html(include_str!("graph-view.html"))
 }
 
 async fn d3_js() -> impl IntoResponse {
