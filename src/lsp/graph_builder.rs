@@ -92,12 +92,13 @@ impl Node {
         format!(
             r#"
 s{} [label=<
-    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0">
+    <TABLE BORDER="1" CELLBORDER="{}" CELLSPACING="0">
       <TR>{}</TR>
     </TABLE>>
 ];
 "#,
             self.id,
+            u8::from(self.label.is_empty()),
             cells.join("")
         )
     }
