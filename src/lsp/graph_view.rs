@@ -4,6 +4,7 @@ use axum::{
         State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
+    http::header,
     response::{Html, IntoResponse},
     routing::get,
 };
@@ -27,6 +28,9 @@ impl Viewer {
                 let app = Router::new()
                     .route("/", get(handshake))
                     .route("/ws", get(ws_requested))
+                    .route("/d3-graphviz.js", get(d3_gv_js))
+                    .route("/d3.js", get(d3_js))
+                    .route("/graphviz.js", get(wasm_gv_js))
                     .with_state(svg_rx);
                 let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
                 open::that("http://localhost:3000").unwrap();
@@ -78,6 +82,19 @@ async fn handle_socket(mut socket: WebSocket, mut svg_rx: watch::Receiver<Option
 
 async fn handshake() -> impl IntoResponse {
     Html(include_str!("index.html"))
+}
+
+async fn d3_js() -> impl IntoResponse {
+    let code = include_str!(concat!(env!("OUT_DIR"), "/js/d3.js"));
+    ([(header::CONTENT_TYPE, "application/javascript")], code)
+}
+async fn wasm_gv_js() -> impl IntoResponse {
+    let code = include_str!(concat!(env!("OUT_DIR"), "/js/graphviz.js"));
+    ([(header::CONTENT_TYPE, "application/javascript")], code)
+}
+async fn d3_gv_js() -> impl IntoResponse {
+    let code = include_str!(concat!(env!("OUT_DIR"), "/js/d3-graphviz.js"));
+    ([(header::CONTENT_TYPE, "application/javascript")], code)
 }
 
 const NO_SVG: &str = r#"<svg><text x="20" y="40">No information to display.</text></svg>"#;

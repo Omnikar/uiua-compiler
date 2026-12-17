@@ -49,18 +49,32 @@ serde_json = { version = "1", optional = true }
 strip-ansi-escapes = { version = "0.2.1", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"], optional = true }
 
+[build-dependencies]
+anyhow = { version = "1", optional = true }
+base64 = { version = "0.23.1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+sha2 = { version = "0.11.3", optional = true }
+toml = { version = "1", optional = true }
+ureq = { version = "3", optional = true }
+
 [features]
 default = ["lsp"]
 lsp = [
+  "dep:anyhow",
   "dep:axum",
+  "dep:base64",
   "dep:graphlay",
   "dep:lsp-server",
   "dep:lsp-textdocument",
   "dep:lsp-types",
   "dep:open",
+  "dep:serde",
   "dep:serde_json",
+  "dep:sha2",
   "dep:strip-ansi-escapes",
   "dep:tokio",
+  "dep:toml",
+  "dep:ureq",
 ]
 
 [profile.release]
