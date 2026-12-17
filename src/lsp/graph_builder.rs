@@ -69,25 +69,6 @@ digraph structs {{
 "
         )
     }
-    pub fn build(&self) -> Result<String, GraphGenError> {
-        let mut dot = std::process::Command::new("dot")
-            .arg("-Tsvg")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(GraphGenError::Run)?;
-        if let Some(mut stdin) = dot.stdin.take() {
-            stdin
-                .write_all(self.dot_str().as_bytes())
-                .map_err(GraphGenError::Write)?;
-        }
-        let output = dot.wait_with_output().map_err(GraphGenError::Wait)?;
-        output
-            .status
-            .success()
-            .then_some(String::from_utf8(output.stdout)?)
-            .ok_or(GraphGenError::Status(output.status))
-    }
 }
 struct Node {
     label: String,
@@ -142,18 +123,4 @@ fn pos_str(x: isize) -> String {
     } else {
         x.to_string()
     }
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum GraphGenError {
-    #[error("Failed to run `dot`")]
-    Run(#[source] std::io::Error),
-    #[error("`dot` failed with status {0}")]
-    Status(std::process::ExitStatus),
-    #[error("Could not write to Stdin")]
-    Write(#[source] std::io::Error),
-    #[error("Could not wait for Stdout")]
-    Wait(#[source] std::io::Error),
-    #[error("`dot` returned invalid UTF8")]
-    String(#[from] std::string::FromUtf8Error),
 }
