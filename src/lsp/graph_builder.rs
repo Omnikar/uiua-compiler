@@ -25,6 +25,7 @@ impl Graph {
                 Node {
                     label,
                     side_ports: 0,
+                    has_center_connection: false,
                     id: id.clone(),
                 },
             );
@@ -39,10 +40,11 @@ impl Graph {
         to_offset: isize,
     ) {
         let (from, to) = (from.into(), to.into());
-        self.nodes.get_mut(&from).unwrap().side_ports =
-            self.nodes[&from].side_ports.max(from_offset.unsigned_abs());
-        self.nodes.get_mut(&to).unwrap().side_ports =
-            self.nodes[&to].side_ports.max(to_offset.unsigned_abs());
+        for (id, offset) in [(&from, from_offset), (&to, to_offset)] {
+            let node = self.nodes.get_mut(id).unwrap();
+            node.side_ports = node.side_ports.max(offset.unsigned_abs());
+            node.has_center_connection |= offset == 0;
+        }
         self.edges.push(Edge {
             from,
             to,
@@ -70,9 +72,11 @@ digraph structs {{
         )
     }
 }
+
 struct Node {
     label: String,
     side_ports: usize,
+    has_center_connection: bool,
     id: Rc<str>,
 }
 impl Node {
@@ -81,7 +85,9 @@ impl Node {
         for i in (1..=self.side_ports).rev() {
             cells.push(format!(r#"<TD PORT="f_{i}"></TD>"#));
         }
-        cells.push(format!(r#"<TD PORT="f0">{}</TD>"#, self.label));
+        if self.has_center_connection || !self.label.is_empty() {
+            cells.push(format!(r#"<TD PORT="f0">{}</TD>"#, self.label));
+        }
         for i in 1..=self.side_ports {
             cells.push(format!(r#"<TD PORT="f{i}"></TD>"#));
         }
