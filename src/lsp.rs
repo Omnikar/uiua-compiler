@@ -338,11 +338,12 @@ pub fn data_flow(text: &str) -> Option<String> {
     for node_idx in func.graph.node_indices() {
         let label = display_uir_node(&func.graph[node_idx]);
         let new_node_id = builder.add_node(
-            label,
+            label.clone(),
             format!("{:?}", func.graph[node_idx])
                 .chars()
                 .filter(char::is_ascii_alphanumeric)
                 .collect::<String>(),
+            label.is_empty(),
         );
         node_mapping.insert(node_idx, new_node_id);
 
