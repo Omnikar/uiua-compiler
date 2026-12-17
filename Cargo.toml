@@ -48,20 +48,29 @@ serde_json = { version = "1", optional = true }
 strip-ansi-escapes = { version = "0.2.1", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"], optional = true }
 
+[build-dependencies]
+anyhow = { version = "1", optional = true }
+base64 = { version = "0.23.1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+sha2 = { version = "0.11.3", optional = true }
+toml = { version = "1.2.3", optional = true }
+ureq = { version = "3.6.0", optional = true }
+
 [features]
 default = ["lsp"]
 lsp = [
+  "dep:anyhow",
   "dep:axum",
+  "dep:base64",
   "dep:graphlay",
   "dep:lsp-server",
   "dep:lsp-types",
   "dep:open",
+  "dep:serde",
   "dep:serde_json",
+  "dep:sha2",
   "dep:strip-ansi-escapes",
   "dep:tokio",
-  "dep:base64",
-  "dep:serde",
-  "dep:sha2",
   "dep:toml",
   "dep:ureq",
 ]
@@ -71,10 +80,3 @@ opt-level = "s"
 strip = true
 lto = true
 codegen-units = 1
-
-[build-dependencies]
-base64 = { version = "0.23.1", optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
-sha2 = { version = "0.11.3", optional = true }
-toml = { version = "1.2.3", optional = true }
-ureq = { version = "3.6.0", optional = true }

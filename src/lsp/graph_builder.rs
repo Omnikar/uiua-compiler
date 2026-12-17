@@ -1,9 +1,11 @@
-use std::{collections::HashMap, io::Write, process::Stdio};
-
 use itertools::Itertools;
+use std::collections::HashMap;
+use std::io::Write;
+use std::process::Stdio;
+use std::rc::Rc;
 
 pub struct Graph {
-    nodes: HashMap<String, Node>,
+    nodes: HashMap<Rc<str>, Node>,
     edges: Vec<Edge>,
 }
 impl Graph {
@@ -13,8 +15,9 @@ impl Graph {
             edges: Vec::new(),
         }
     }
-    pub fn add_node(&mut self, label: String, id: String) -> String {
-        if self.nodes.contains_key(&id) {
+    pub fn add_node(&mut self, label: String, id: impl Into<Rc<str>>) -> Rc<str> {
+        let id = id.into();
+        if self.nodes.contains_key(&*id) {
             self.add_node(label, format!("{id}0"))
         } else {
             self.nodes.insert(
@@ -28,7 +31,14 @@ impl Graph {
             id
         }
     }
-    pub fn add_edge(&mut self, from: String, to: String, from_offset: isize, to_offset: isize) {
+    pub fn add_edge(
+        &mut self,
+        from: impl Into<Rc<str>>,
+        to: impl Into<Rc<str>>,
+        from_offset: isize,
+        to_offset: isize,
+    ) {
+        let (from, to) = (from.into(), to.into());
         self.nodes.get_mut(&from).unwrap().side_ports =
             self.nodes[&from].side_ports.max(from_offset.unsigned_abs());
         self.nodes.get_mut(&to).unwrap().side_ports =
@@ -41,6 +51,7 @@ impl Graph {
         });
     }
     pub fn dot_str(&self) -> String {
+        #[expect(unstable_name_collisions)]
         let inner: String = self
             .nodes
             .values()
@@ -81,7 +92,7 @@ digraph structs {{
 struct Node {
     label: String,
     side_ports: usize,
-    id: String,
+    id: Rc<str>,
 }
 impl Node {
     fn dot_str(&self) -> String {
@@ -108,8 +119,8 @@ s{} [label=<
 }
 
 struct Edge {
-    from: String,
-    to: String,
+    from: Rc<str>,
+    to: Rc<str>,
     from_offset: isize,
     to_offset: isize,
 }

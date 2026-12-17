@@ -342,7 +342,7 @@ pub fn data_flow(text: &str) -> Option<String> {
             format!("{:?}", func.graph[node_idx])
                 .chars()
                 .filter(char::is_ascii_alphanumeric)
-                .collect(),
+                .collect::<String>(),
         );
         node_mapping.insert(node_idx, new_node_id);
 
