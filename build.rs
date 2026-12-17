@@ -15,6 +15,8 @@ mod fetch_externals {
     use std::env;
     use std::path::PathBuf;
 
+    const DEPS_FILE: &str = "src/lsp/external-js-deps.toml";
+
     #[derive(serde::Deserialize)]
     struct Resource {
         url: String,
@@ -31,14 +33,14 @@ mod fetch_externals {
     pub fn fetch_externals() -> Result<()> {
         let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
         let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("js");
-        println!("cargo::rerun-if-changed=externals.toml",);
+        println!("cargo::rerun-if-changed={DEPS_FILE}",);
 
         std::fs::create_dir_all(&out_dir).context("Failed to create output directory")?;
 
-        let externals_str = std::fs::read_to_string(manifest_dir.join("externals.toml"))
-            .context("No externals.toml, cannot fetch external resources")?;
-        let externals: Externals =
-            toml::from_str(&externals_str).context("Could not deserialize externals.toml")?;
+        let externals_str = std::fs::read_to_string(manifest_dir.join(DEPS_FILE))
+            .with_context(|| format!("Missing external JS dependencies file at {DEPS_FILE}"))?;
+        let externals: Externals = toml::from_str(&externals_str)
+            .context("Could not deserialize external JS dependencies file")?;
         let externals_to_fetch = externals
             .resources
             .into_iter()
