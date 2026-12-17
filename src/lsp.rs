@@ -39,7 +39,7 @@ pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
             TextDocumentSyncKind::INCREMENTAL,
         )),
         execute_command_provider: Some(ExecuteCommandOptions {
-            commands: vec!["uiuac.open_graph_view".to_owned()],
+            commands: vec![concat!(env!("CARGO_BIN_NAME"), ".open_graph_view").to_owned()],
             work_done_progress_options: WorkDoneProgressOptions::default(),
         }),
         ..Default::default()
