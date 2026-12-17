@@ -1,7 +1,5 @@
 use itertools::Itertools;
 use std::collections::HashMap;
-use std::io::Write;
-use std::process::Stdio;
 use std::rc::Rc;
 
 pub struct Graph {
