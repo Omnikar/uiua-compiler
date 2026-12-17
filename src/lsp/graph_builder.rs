@@ -13,15 +13,10 @@ impl Graph {
             edges: Vec::new(),
         }
     }
-    pub fn add_node(
-        &mut self,
-        label: String,
-        id: impl Into<Rc<str>>,
-        show_borders: bool,
-    ) -> Rc<str> {
+    pub fn add_node(&mut self, label: String, id: impl Into<Rc<str>>) -> Rc<str> {
         let id = id.into();
         if self.nodes.contains_key(&*id) {
-            self.add_node(label, format!("{id}0"), show_borders)
+            self.add_node(label, format!("{id}0"))
         } else {
             self.nodes.insert(
                 id.clone(),
@@ -30,7 +25,6 @@ impl Graph {
                     side_ports: 0,
                     has_center_connection: false,
                     id: id.clone(),
-                    show_borders,
                 },
             );
             id
@@ -82,7 +76,6 @@ struct Node {
     side_ports: usize,
     has_center_connection: bool,
     id: Rc<str>,
-    show_borders: bool,
 }
 impl Node {
     fn dot_str(&self) -> String {
@@ -99,13 +92,12 @@ impl Node {
         format!(
             r#"
 s{} [label=<
-    <TABLE BORDER="1" CELLBORDER="{}" CELLSPACING="0">
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0">
       <TR>{}</TR>
     </TABLE>>
 ];
 "#,
             self.id,
-            u8::from(self.show_borders),
             cells.join("")
         )
     }
