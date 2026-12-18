@@ -2,12 +2,13 @@ mod graph_view;
 mod graph_builder;
 
 use lsp_server::{Connection, ErrorCode, Message, Notification, Response};
-use lsp_textdocument::TextDocuments;
+use lsp_textdocument::{FullTextDocument, TextDocuments};
 use lsp_types::{
     Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams, DidOpenTextDocumentParams,
-    ExecuteCommandOptions, ExecuteCommandParams, Position, PublishDiagnosticsParams, Range,
-    ServerCapabilities, TextDocumentSyncCapability, TextDocumentSyncKind, Uri,
-    WorkDoneProgressOptions,
+    ExecuteCommandOptions, ExecuteCommandParams, MessageType, Position, PublishDiagnosticsParams,
+    Range, ServerCapabilities, ShowMessageParams, TextDocumentSyncCapability, TextDocumentSyncKind,
+    Uri, WorkDoneProgressOptions,
+    notification::{Notification as _, ShowMessage},
     request::{ExecuteCommand, Request},
 };
 
@@ -33,7 +34,7 @@ impl LspError {
     }
 }
 
-pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
+pub fn run_lsp(open_viewer: bool) -> Result<(), LspError> {
     let (connection, io_threads) = Connection::stdio();
 
     let capabilities = ServerCapabilities {
@@ -41,7 +42,10 @@ pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
             TextDocumentSyncKind::INCREMENTAL,
         )),
         execute_command_provider: Some(ExecuteCommandOptions {
-            commands: vec![concat!(env!("CARGO_BIN_NAME"), ".open_graph_view").to_owned()],
+            commands: vec![
+                concat!(env!("CARGO_BIN_NAME"), ".start_graph_view").to_owned(),
+                concat!(env!("CARGO_BIN_NAME"), ".open_graph_view").to_owned(),
+            ],
             work_done_progress_options: WorkDoneProgressOptions::default(),
         }),
         ..Default::default()
@@ -53,7 +57,7 @@ pub fn run_lsp(run_viewer: bool) -> Result<(), LspError> {
 
     let mut documents = TextDocuments::new();
 
-    let mut viewer = run_viewer.then(Viewer::new);
+    let mut viewer = open_viewer.then(Viewer::new);
 
     for msg in &connection.receiver {
         match handle_message(msg, &mut documents, &connection, &mut viewer) {
@@ -93,8 +97,19 @@ fn handle_message(
                     .extract::<ExecuteCommandParams>(ExecuteCommand::METHOD)
                     .unwrap();
                 match params.command.as_str().strip_prefix(env!("CARGO_BIN_NAME")) {
-                    Some(".open_graph_view") => {
-                        *viewer = Some(Viewer::new());
+                    Some(cmd @ (".start_graph_view" | ".open_graph_view")) => {
+                        let viewer = viewer.get_or_insert_with(Viewer::new);
+                        if cmd == ".open_graph_view" {
+                            let _ = viewer.open();
+                        }
+                        let notification = Notification::new(
+                            ShowMessage::METHOD.to_owned(),
+                            ShowMessageParams {
+                                typ: MessageType::INFO,
+                                message: viewer.url.clone(),
+                            },
+                        );
+                        let _ = connection.sender.send(Message::Notification(notification));
                         Response::new_ok(id, serde_json::Value::Null)
                     }
                     _ => Response::new_err(
@@ -125,13 +140,12 @@ fn handle_message(
                         .extract("textDocument/didOpen")
                         .map_err(LspError::other)?;
 
-                    let doc = params.text_document;
+                    let uri = &params.text_document.uri;
+                    let Some(doc) = documents.get_document(uri) else {
+                        return Ok(false);
+                    };
 
-                    let diagnostics = analyze(&doc.text);
-
-                    if let Ok(diagnostics) = diagnostics {
-                        publish_diagnostics(diagnostics, doc.uri, doc.version, connection)?;
-                    }
+                    run_analysis_routines(doc, uri.clone(), None, connection, viewer)?;
                 }
                 "textDocument/didChange" => {
                     let params: DidChangeTextDocumentParams = notification
@@ -143,22 +157,11 @@ fn handle_message(
                     };
 
                     let uri = &params.text_document.uri;
-
                     let Some(doc) = documents.get_document(uri) else {
                         return Ok(false);
                     };
 
-                    let content = doc.get_content(None);
-
-                    if let Some(vw) = viewer
-                        && let Some(svg) = data_flow(content, last_change.range)
-                    {
-                        let _ = vw.update_svg(svg);
-                    }
-
-                    if let Ok(diagnostics) = analyze(content) {
-                        publish_diagnostics(diagnostics, uri.clone(), doc.version(), connection)?;
-                    }
+                    run_analysis_routines(doc, uri.clone(), last_change.range, connection, viewer)?;
                 }
                 "exit" => return Ok(true),
                 _ => {}
@@ -186,16 +189,21 @@ fn range_intersects_codespan(range: Range, span: &uiua::CodeSpan) -> bool {
     )
 }
 
-fn analyze(text: &str) -> Result<Vec<Diagnostic>, LspError> {
+fn catch_panic<Out>(f: impl FnOnce() -> Out + std::panic::UnwindSafe) -> Result<Out, LspError> {
     let panic_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let result =
-        std::panic::catch_unwind(|| analyze_inner(text)).map_err(|_| LspError::CompilerPanicked);
+    let result = std::panic::catch_unwind(f).map_err(|_| LspError::CompilerPanicked);
     std::panic::set_hook(panic_hook);
     result
 }
 
-fn analyze_inner(text: &str) -> Vec<Diagnostic> {
+fn run_analysis_routines(
+    doc: &FullTextDocument,
+    uri: Uri,
+    change_range: Option<Range>,
+    connection: &Connection,
+    viewer: &mut Option<Viewer>,
+) -> Result<(), LspError> {
     let mk_diag = |span: &uiua::CodeSpan, msg: String, severity| Diagnostic {
         range: Range {
             start: loc_to_pos(span.start),
@@ -211,55 +219,65 @@ fn analyze_inner(text: &str) -> Vec<Diagnostic> {
         data: None,
     };
 
-    let uir = match uiua::Compiler::with_backend(uiua::NativeSys)
-        .pre_eval_mode(uiua::PreEvalMode::Lazy)
-        .load_str(text)
-        .map_err(data_flow::Error::from)
-        .and_then(|compiler| construct_uir(&compiler.finish()))
-    {
-        Ok(result) => result,
+    let code = doc.get_content(None);
+
+    let mut diags = Vec::new();
+
+    if let Some(uir) = match catch_panic(|| {
+        uiua::Compiler::with_backend(uiua::NativeSys)
+            .pre_eval_mode(uiua::PreEvalMode::Lazy)
+            .load_str(code)
+            .map_err(data_flow::Error::from)
+            .and_then(|compiler| construct_uir(&compiler.finish()))
+    })? {
+        Ok(uir) => Some(uir),
         Err(data_flow::Error::UiuaError(err)) => {
-            return if let uiua::UiuaErrorKind::Run { message, .. } = *err.kind
+            if let uiua::UiuaErrorKind::Run { message, .. } = *err.kind
                 && let Some(span) = message.span.code()
             {
-                let diag = mk_diag(&span, message.value, DiagnosticSeverity::ERROR);
-                vec![diag]
-            } else {
-                Vec::new()
-            };
+                diags.push(mk_diag(&span, message.value, DiagnosticSeverity::ERROR));
+            }
+            None
         }
-        _ => return Vec::new(),
-    };
+        Err(_) => None,
+    } {
+        if let Some(viewer) = viewer
+            && let Some(dot) = make_graph_view(&uir, change_range)
+        {
+            let _ = viewer.update_text(dot);
+        }
 
-    let tir = construct_tir(&uir);
+        let tir_result = catch_panic(|| construct_tir(&uir))?;
 
-    let mut diagnostics = Vec::new();
-    if let Err(analysis::Error::FancyError(err)) = tir
-        && let Some(span) = err.span.clone().code()
-    {
-        let (parent_msg, source_msg, input_msgs) = err.messages();
+        if let Err(analysis::Error::FancyError(err)) = tir_result
+            && let Some(span) = err.span.clone().code()
+        {
+            let (parent_msg, source_msg, input_msgs) = err.messages();
 
-        diagnostics.push(mk_diag(&span, parent_msg, DiagnosticSeverity::ERROR));
-        diagnostics.push(mk_diag(
-            &span,
-            source_msg.plain(),
-            DiagnosticSeverity::INFORMATION,
-        ));
+            diags.push(mk_diag(&span, parent_msg, DiagnosticSeverity::ERROR));
+            diags.push(mk_diag(
+                &span,
+                source_msg.plain(),
+                DiagnosticSeverity::INFORMATION,
+            ));
 
-        for (input_span, input_msg) in err.input_spans.iter().cloned().zip(input_msgs) {
-            if let Some(input_span) = input_span.code()
-                && input_span.src == uiua::InputSrc::Str(0)
-            {
-                diagnostics.push(mk_diag(
-                    &input_span,
-                    input_msg.plain(),
-                    DiagnosticSeverity::INFORMATION,
-                ));
+            for (input_span, input_msg) in err.input_spans.iter().cloned().zip(input_msgs) {
+                if let Some(input_span) = input_span.code()
+                    && input_span.src == uiua::InputSrc::Str(0)
+                {
+                    diags.push(mk_diag(
+                        &input_span,
+                        input_msg.plain(),
+                        DiagnosticSeverity::INFORMATION,
+                    ));
+                }
             }
         }
     }
 
-    diagnostics
+    publish_diagnostics(diags, uri, doc.version(), connection)?;
+
+    Ok(())
 }
 
 fn publish_diagnostics(
@@ -288,6 +306,7 @@ fn display_uir_node(node: &crate::uir::Node) -> String {
         N::Constant(value) => value.to_string(),
         N::FuncPrim(prim) => match prim {
             P::Prim(prim) => prim.to_string(),
+            // TODO
             P::Impl(impl_prim) => format!("{impl_prim:?}"),
         },
         N::ModPrim(prim, functions) => match prim {
@@ -373,14 +392,7 @@ fn collect_funcs_spans_rec<'a>(
     vec.push((func, spans));
 }
 
-pub fn data_flow(text: &str, change_range: Option<Range>) -> Option<String> {
-    let uir = uiua::Compiler::with_backend(uiua::NativeSys)
-        .pre_eval_mode(uiua::PreEvalMode::Lazy)
-        .load_str(text)
-        .map_err(data_flow::Error::from)
-        .and_then(|compiler| construct_uir(&compiler.finish()))
-        .ok()?;
-
+fn make_graph_view(uir: &uir::Uir, change_range: Option<Range>) -> Option<String> {
     let func = change_range
         .and_then(|change_range| {
             let funcs_spans = collect_funcs_spans(&uir);
@@ -393,13 +405,13 @@ pub fn data_flow(text: &str, change_range: Option<Range>) -> Option<String> {
         })
         .or(uir.main.as_ref().map(|(func, _)| func))?;
 
-    let mut builder = Graph::new();
+    let mut graph = Graph::new();
     let mut node_mapping = std::collections::HashMap::new();
     let mut outs_counts = std::collections::HashMap::new();
     let mut ins_counts = std::collections::HashMap::new();
     for node_idx in func.graph.node_indices() {
         let label = display_uir_node(&func.graph[node_idx]);
-        let new_node_id = builder.add_node(
+        let new_node_id = graph.add_node(
             label,
             format!("{:?}", func.graph[node_idx])
                 .chars()
@@ -435,8 +447,8 @@ pub fn data_flow(text: &str, change_range: Option<Range>) -> Option<String> {
         };
         let a = node_mapping[&source].clone();
         let b = node_mapping[&receiver].clone();
-        builder.add_edge(a, b, port_pos(n_outs, out_i), port_pos(n_ins, in_i));
+        graph.add_edge(a, b, port_pos(n_outs, out_i), port_pos(n_ins, in_i));
     }
 
-    Some(builder.dot_str())
+    Some(graph.dot_str())
 }
