@@ -57,7 +57,13 @@ pub fn run_lsp(open_viewer: bool) -> Result<(), LspError> {
 
     let mut documents = TextDocuments::new();
 
-    let mut viewer = open_viewer.then(Viewer::new);
+    let mut viewer = if open_viewer {
+        let viewer = Viewer::new();
+        let _ = viewer.open();
+        Some(viewer)
+    } else {
+        None
+    };
 
     for msg in &connection.receiver {
         match handle_message(msg, &mut documents, &connection, &mut viewer) {
