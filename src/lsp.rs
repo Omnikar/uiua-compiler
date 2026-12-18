@@ -247,9 +247,9 @@ fn run_analysis_routines(
             let _ = viewer.update_text(dot);
         }
 
-        let tir_result = catch_panic(|| construct_tir(&uir))?;
+        let tir_result = catch_panic(|| construct_tir(&uir));
 
-        if let Err(analysis::Error::FancyError(err)) = tir_result
+        if let Ok(Err(analysis::Error::FancyError(err))) = tir_result
             && let Some(span) = err.span.clone().code()
         {
             let (parent_msg, source_msg, input_msgs) = err.messages();
