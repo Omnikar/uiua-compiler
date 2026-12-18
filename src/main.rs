@@ -15,6 +15,7 @@ mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
 mod codegen;
+mod codegen2;
 
 #[cfg(feature = "lsp")]
 mod lsp;
@@ -269,7 +270,7 @@ fn run() -> Result<(), ProgramError> {
 }
 
 fn main() {
-    codegen::test();
+    codegen2::test();
     return;
 
     let Err(err) = run() else { return };
