@@ -395,7 +395,7 @@ fn collect_funcs_spans_rec<'a>(
 fn make_graph_view(uir: &uir::Uir, change_range: Option<Range>) -> Option<String> {
     let func = change_range
         .and_then(|change_range| {
-            let funcs_spans = collect_funcs_spans(&uir);
+            let funcs_spans = collect_funcs_spans(uir);
             funcs_spans.into_iter().find_map(|(func, spans)| {
                 spans
                     .into_iter()
