@@ -1,5 +1,6 @@
 #![expect(clippy::too_many_lines, reason = "Codegen is very verbose")]
 
+use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
@@ -8,17 +9,94 @@ use tamago::{
     TypeBuilder, UnaryOp, VariableBuilder,
 };
 
-use crate::tir::{Tir, ValueInfo, types};
+use crate::tir::{Node, Prim, Tir, ValueInfo, types};
+
+pub fn test2(tir: &Tir) -> Scope {
+    let mut type_cache = TypeCache::new();
+
+    let mut scope = Scope::new()
+        .global_statements(
+            ["stdlib.h", "stdint.h", "stdbool.h", "stdatomic.h"]
+                .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
+                .to_vec(),
+        )
+        .global_statement(GlobalStatement::Include(
+            IncludeBuilder::new_with_str("runtime.h").build(),
+        ))
+        .global_statement(GlobalStatement::Macro(Macro::Obj(
+            ObjMacro::new("RC_IMMORTAL".to_owned())
+                .value_with_str("SIZE_MAX")
+                .build(),
+        )))
+        .build();
+
+    let mut main_block = Block::new().build();
+
+    let (main, _) = tir.main.as_ref().unwrap();
+    for node_idx in main.graph.node_indices() {
+        let node = &main.graph[node_idx];
+        match node {
+            Node::Input | Node::Output => {}
+            Node::Constant(value_info) => {
+                main_block.stmts.push(Statement::Variable(
+                    VariableBuilder::new(
+                        format!("val_{}_0", node_idx.index()),
+                        type_cache.get(value_info, &mut scope).typ,
+                    )
+                    .value(constant(value_info, &mut type_cache, &mut scope))
+                    .build(),
+                ));
+            }
+            Node::FuncPrim(prim) => {
+                let dep_edge = main.graph.edges(node_idx).next().unwrap();
+                let dep_node = dep_edge.target().index();
+                let dep_idx = dep_edge.weight().0;
+                let in_info = &main.node_metas[&dep_edge.target()][0];
+                let out_info = &main.node_metas[&node_idx][0];
+                let rank = match in_info {
+                    ValueInfo::Scalar(_) => 0,
+                    ValueInfo::Array(array_info) => array_info.sym_shape().unwrap().len(),
+                    _ => todo!(),
+                };
+                pervasive_monadic_new_alloc(
+                    Expr::new_ident(format!("val_{dep_node}_{dep_idx}")),
+                    rank,
+                    type_cache.get(in_info, &mut scope),
+                    type_cache.get(out_info, &mut scope),
+                    *prim,
+                    format!("val_{}_0", node_idx.index()),
+                    &mut main_block,
+                    &type_cache,
+                );
+            }
+            Node::TirOp(_) => todo!(),
+            Node::ModPrim(..) => todo!(),
+            Node::Call(_) => todo!(),
+        }
+    }
+
+    scope.global_stmts.push(GlobalStatement::Function(
+        Function::new("main".to_owned(), Type::base(BaseType::Int))
+            .body(main_block)
+            .statement(Statement::Return(Some(Expr::Int(0))))
+            .build(),
+    ));
+
+    scope
+}
 
 pub fn test() {
     let mut type_cache = TypeCache::new();
 
     let mut scope = Scope::new()
         .global_statements(
-            ["stdlib.h", "stdint.h", "stdatomic.h"]
+            ["stdlib.h", "stdint.h", "stdbool.h", "stdatomic.h"]
                 .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
                 .to_vec(),
         )
+        .global_statement(GlobalStatement::Include(
+            IncludeBuilder::new_with_str("runtime.h").build(),
+        ))
         .global_statement(GlobalStatement::Macro(Macro::Obj(
             ObjMacro::new("RC_IMMORTAL".to_owned())
                 .value_with_str("SIZE_MAX")
@@ -38,20 +116,51 @@ pub fn test() {
     let u_entry = type_cache.get(&u, &mut scope);
 
     let func = Function::new("main".to_owned(), Type::base(BaseType::Int))
-        .body(
-            Block::new()
+        .body({
+            let mut block = Block::new()
                 .statement(Statement::Variable(
                     VariableBuilder::new_with_str("test", u_entry.typ.clone())
                         .value(constant(&u, &mut type_cache, &mut scope))
                         .build(),
                 ))
-                .build(),
-        )
+                .build();
+            pervasive_monadic_new_alloc(
+                Expr::new_ident_with_str("test"),
+                1,
+                u_entry.clone(),
+                u_entry.clone(),
+                Prim::Prim(uiua::Primitive::Neg),
+                "negated".to_owned(),
+                &mut block,
+                &type_cache,
+            );
+            block
+        })
         .build();
 
     scope.global_stmts.push(GlobalStatement::Function(func));
 
     print!("{scope}");
+}
+
+fn make_const(ty: Type) -> Type {
+    use tamago::TypeQualifier;
+    match ty {
+        Type::Base { base, mut quals } => {
+            quals.push(TypeQualifier::Const);
+            Type::Base { base, quals }
+        }
+        Type::Pointer { mut quals, to } => {
+            quals.push(TypeQualifier::Const);
+            Type::Pointer { quals, to }
+        }
+        Type::Array { size, of } => Type::Array {
+            size,
+            of: Box::new(make_const(*of)),
+        },
+        Type::Raw(s) => Type::Raw(format!("const {s}")),
+        t @ Type::Function { .. } => t,
+    }
 }
 
 #[derive(Clone)]
@@ -238,74 +347,79 @@ impl TypeCache {
                         let arr_expr = Expr::new_ident_with_str("arr");
                         let mut then_block = Block::new();
                         if let Some(elem_destr) = elem_entry.destructor {
-                            then_block = then_block.statement(Statement::Variable(
-                                VariableBuilder::new_with_str("len", Type::base(BaseType::Size))
-                                    .value(Expr::UInt(1))
-                                    .build(),
-                            ));
+                            // then_block = then_block.statement(Statement::Variable(
+                            //     VariableBuilder::new_with_str("len", Type::base(BaseType::Size))
+                            //         .value(Expr::UInt(1))
+                            //         .build(),
+                            // ));
                             let i_expr = Expr::new_ident_with_str("i");
                             let len_expr = Expr::new_ident_with_str("len");
-                            then_block = then_block.statement(Statement::For(
-                                ForBuilder::new()
-                                    .init(ForInit::Decl(
-                                        VariableBuilder::new_with_str(
-                                            "i",
-                                            Type::base(BaseType::Size),
-                                        )
-                                        .value(Expr::UInt(0))
-                                        .build(),
+                            // then_block = then_block.statement(Statement::For(
+                            //     ForBuilder::new()
+                            //         .init(ForInit::Decl(
+                            //             VariableBuilder::new_with_str(
+                            //                 "i",
+                            //                 Type::base(BaseType::Size),
+                            //             )
+                            //             .value(Expr::UInt(0))
+                            //             .build(),
+                            //         ))
+                            //         .cond(Expr::new_binary(
+                            //             i_expr.clone(),
+                            //             BinOp::LT,
+                            //             Expr::UInt(rank as u64),
+                            //         ))
+                            //         .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
+                            //         .body(
+                            //             Block::new()
+                            //                 .statement(Statement::Expr(Expr::new_assign(
+                            //                     len_expr.clone(),
+                            //                     AssignOp::MulAssign,
+                            //                     Expr::new_arr_index(
+                            //                         Expr::new_mem_access_with_str(
+                            //                             arr_expr.clone(),
+                            //                             "dims",
+                            //                         ),
+                            //                         i_expr.clone(),
+                            //                     ),
+                            //                 )))
+                            //                 .build(),
+                            //         )
+                            //         .build(),
+                            // ));
+                            then_block = then_block.statement(Statement::Variable(
+                                VariableBuilder::new_with_str("len", Type::base(BaseType::Size))
+                                    .value(Expr::new_fn_call_with_name(
+                                        "elem_count".to_owned(),
+                                        vec![
+                                            Expr::new_mem_access_with_str(arr_expr.clone(), "dims"),
+                                            Expr::UInt(rank as u64),
+                                        ],
                                     ))
-                                    .cond(Expr::new_binary(
-                                        i_expr.clone(),
-                                        BinOp::LT,
-                                        Expr::UInt(rank as u64),
-                                    ))
-                                    .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
-                                    .body(
-                                        Block::new()
-                                            .statement(Statement::Expr(Expr::new_assign(
-                                                len_expr.clone(),
-                                                AssignOp::MulAssign,
-                                                Expr::new_arr_index(
-                                                    Expr::new_mem_access_with_str(
-                                                        arr_expr.clone(),
-                                                        "dims",
-                                                    ),
-                                                    i_expr.clone(),
-                                                ),
-                                            )))
-                                            .build(),
-                                    )
                                     .build(),
                             ));
                             then_block = then_block.statement(Statement::For(
                                 ForBuilder::new()
-                                    .init(ForInit::Decl(
+                                    .init_decl(
                                         VariableBuilder::new_with_str(
                                             "i",
                                             Type::base(BaseType::Size),
                                         )
                                         .value(Expr::UInt(0))
                                         .build(),
-                                    ))
+                                    )
                                     .cond(Expr::new_binary(i_expr.clone(), BinOp::LT, len_expr))
                                     .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
-                                    .body(
-                                        Block::new()
-                                            .statement(Statement::Expr(
-                                                Expr::new_fn_call_with_name(
-                                                    elem_destr,
-                                                    vec![Expr::new_arr_index(
-                                                        Expr::new_ptr_mem_access_with_str(
-                                                            mut_ptr_expr.clone(),
-                                                            "data",
-                                                        ),
-                                                        i_expr,
-                                                    )],
-                                                ),
-                                            ))
-                                            .build(),
-                                    )
+                                    .statement(Statement::Expr(Expr::new_fn_call_with_name(
+                                        elem_destr,
+                                        vec![Expr::new_arr_index(
+                                            Expr::new_ptr_mem_access_with_str(
+                                                mut_ptr_expr.clone(),
+                                                "data",
+                                            ),
+                                            i_expr,
+                                        )],
+                                    )))
                                     .build(),
                             ));
                         }
@@ -419,22 +533,162 @@ fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) ->
     }
 }
 
-fn make_const(ty: Type) -> Type {
-    use tamago::TypeQualifier;
-    match ty {
-        Type::Base { base, mut quals } => {
-            quals.push(TypeQualifier::Const);
-            Type::Base { base, quals }
+fn pervasive_monadic_new_alloc(
+    arr: Expr,
+    rank: usize,
+    in_type: TypeCacheEntry,
+    out_type: TypeCacheEntry,
+    // f: impl Fn(Expr) -> Expr,
+    op: Prim,
+    var_name: String,
+    block: &mut Block,
+    type_cache: &TypeCache,
+) {
+    let parent_block = block;
+
+    let mut block = Block::new().build();
+
+    block.stmts.push(Statement::Variable(
+        VariableBuilder::new_with_str("len", Type::base(BaseType::Size))
+            .value(Expr::new_fn_call_with_name(
+                "elem_count".to_owned(),
+                vec![
+                    Expr::new_mem_access_with_str(arr.clone(), "dims"),
+                    Expr::UInt(rank as u64),
+                ],
+            ))
+            .build(),
+    ));
+
+    let len_expr = Expr::new_ident_with_str("len");
+
+    let in_inner_type = type_cache.get_by_name(&in_type.inners[0]);
+    let in_elem_type = type_cache.get_by_name(&in_inner_type.inners[0]);
+    let out_inner_type = type_cache.get_by_name(&out_type.inners[0]);
+    let out_elem_type = type_cache.get_by_name(&out_inner_type.inners[0]);
+    let new_ptr_expr = Expr::new_fn_call_with_name(
+        "malloc".to_owned(),
+        vec![Expr::new_binary(
+            Expr::new_sizeof(in_inner_type.typ),
+            BinOp::Add,
+            Expr::new_binary(
+                Expr::new_sizeof(in_elem_type.typ.clone()),
+                BinOp::Mul,
+                len_expr.clone(),
+            ),
+        )],
+    );
+    block.stmts.push(Statement::Variable(
+        VariableBuilder::new_with_str("new_ptr", Type::ptr(out_inner_type.typ.clone()))
+            .value(new_ptr_expr)
+            .build(),
+    ));
+    let new_ptr = Expr::new_ident_with_str("new_ptr");
+
+    block
+        .stmts
+        .push(Statement::Expr(Expr::new_fn_call_with_name(
+            "atomic_init".to_owned(),
+            vec![
+                Expr::new_unary(
+                    Expr::new_ptr_mem_access_with_str(new_ptr.clone(), "rc"),
+                    UnaryOp::AddrOf,
+                ),
+                Expr::UInt(1),
+            ],
+        )));
+
+    let i_expr = Expr::new_ident_with_str("i");
+    let input_expr = Expr::new_arr_index(
+        Expr::new_ptr_mem_access_with_str(
+            Expr::new_mem_access_with_str(arr.clone(), "ptr"),
+            "data",
+        ),
+        i_expr.clone(),
+    );
+    let mut for_block = Block::new().build();
+    let output_expr = {
+        if in_elem_type.name.starts_with("arr") {
+            pervasive_monadic_new_alloc(
+                input_expr,
+                in_elem_type
+                    .name
+                    .strip_prefix("arr")
+                    .unwrap()
+                    .split_once('_')
+                    .unwrap()
+                    .0
+                    .parse()
+                    .unwrap(),
+                in_elem_type,
+                out_elem_type,
+                op,
+                "elem_out".to_owned(),
+                &mut for_block,
+                type_cache,
+            );
+            Expr::new_ident_with_str("elem_out")
+        } else {
+            match op {
+                Prim::Prim(uiua::Primitive::Neg) => Expr::new_unary(input_expr, UnaryOp::Neg),
+                _ => todo!(),
+            }
         }
-        Type::Pointer { mut quals, to } => {
-            quals.push(TypeQualifier::Const);
-            Type::Pointer { quals, to }
-        }
-        Type::Array { size, of } => Type::Array {
-            size,
-            of: Box::new(make_const(*of)),
-        },
-        Type::Raw(s) => Type::Raw(format!("const {s}")),
-        t @ Type::Function { .. } => t,
-    }
+    };
+    for_block.stmts.push(Statement::Expr(Expr::new_assign(
+        Expr::new_arr_index(
+            Expr::new_ptr_mem_access_with_str(new_ptr.clone(), "data"),
+            i_expr.clone(),
+        ),
+        AssignOp::Assign,
+        output_expr,
+    )));
+
+    block.stmts.push(Statement::For(
+        ForBuilder::new()
+            .init_decl(
+                VariableBuilder::new_with_str("i", Type::base(BaseType::Size))
+                    .value(Expr::UInt(0))
+                    .build(),
+            )
+            .cond(Expr::new_binary(i_expr.clone(), BinOp::LT, len_expr))
+            .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
+            .body(for_block)
+            .build(),
+    ));
+
+    parent_block.stmts.push(Statement::Variable(
+        VariableBuilder::new(var_name.clone(), out_type.typ).build(),
+    ));
+    let var_expr = Expr::new_ident(var_name);
+    block.stmts.push(Statement::Expr(Expr::new_assign(
+        Expr::new_mem_access_with_str(var_expr.clone(), "ptr"),
+        AssignOp::Assign,
+        new_ptr,
+    )));
+    block.stmts.push(Statement::For(
+        ForBuilder::new()
+            .init_decl(
+                VariableBuilder::new_with_str("i", Type::base(BaseType::Size))
+                    .value(Expr::UInt(0))
+                    .build(),
+            )
+            .cond(Expr::new_binary(
+                i_expr.clone(),
+                BinOp::LT,
+                Expr::UInt(rank as u64),
+            ))
+            .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
+            .statement(Statement::Expr(Expr::new_assign(
+                Expr::new_arr_index(
+                    Expr::new_mem_access_with_str(var_expr, "dims"),
+                    i_expr.clone(),
+                ),
+                AssignOp::Assign,
+                Expr::new_arr_index(Expr::new_mem_access_with_str(arr, "dims"), i_expr.clone()),
+            )))
+            .build(),
+    ));
+
+    parent_block.stmts.push(Statement::Block(block));
 }

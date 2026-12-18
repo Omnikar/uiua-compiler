@@ -175,7 +175,7 @@ impl LoweringState {
                 Self::Dot(result)
             }
             (Ls::Uir(uir), Ef::Tir) => Ls::Tir(Box::new(analysis::construct_tir(uir)?)),
-            (Ls::Tir(tir), Ef::C) => Ls::C(Box::new(codegen::tir_to_c(tir))),
+            (Ls::Tir(tir), Ef::C) => Ls::C(Box::new(codegen2::test2(tir))),
             (Ls::Ua(_) | Ls::UaStr(_), ef) => self.convert_to(Ef::Uasm)?.convert_to(ef)?,
             (Ls::Uasm(_), ef) => self.convert_to(Ef::Uir)?.convert_to(ef)?,
             (Ls::Uir(_), ef) => self.convert_to(Ef::Tir)?.convert_to(ef)?,
@@ -270,8 +270,8 @@ fn run() -> Result<(), ProgramError> {
 }
 
 fn main() {
-    codegen2::test();
-    return;
+    // codegen2::test();
+    // return;
 
     let Err(err) = run() else { return };
 
