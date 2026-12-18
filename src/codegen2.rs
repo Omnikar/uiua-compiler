@@ -4,7 +4,7 @@ use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
-    AssignOp, BaseType, BinOp, Block, Expr, Field, ForBuilder, ForInit, Function, GlobalStatement,
+    AssignOp, BaseType, BinOp, Block, Expr, Field, ForBuilder, Function, GlobalStatement,
     IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Type,
     TypeBuilder, UnaryOp, VariableBuilder,
 };
@@ -40,7 +40,7 @@ pub fn test2(tir: &Tir) -> Scope {
             Node::Constant(value_info) => {
                 main_block.stmts.push(Statement::Variable(
                     VariableBuilder::new(
-                        format!("val_{}_0", node_idx.index()),
+                        format!("val{}_0", node_idx.index()),
                         type_cache.get(value_info, &mut scope).typ,
                     )
                     .value(constant(value_info, &mut type_cache, &mut scope))
@@ -59,12 +59,12 @@ pub fn test2(tir: &Tir) -> Scope {
                     _ => todo!(),
                 };
                 pervasive_monadic_new_alloc(
-                    Expr::new_ident(format!("val_{dep_node}_{dep_idx}")),
+                    Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
                     rank,
                     type_cache.get(in_info, &mut scope),
                     type_cache.get(out_info, &mut scope),
                     *prim,
-                    format!("val_{}_0", node_idx.index()),
+                    format!("val{}_0", node_idx.index()),
                     &mut main_block,
                     &type_cache,
                 );
@@ -369,7 +369,7 @@ impl TypeCache {
                             //             BinOp::LT,
                             //             Expr::UInt(rank as u64),
                             //         ))
-                            //         .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
+                            //         .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
                             //         .body(
                             //             Block::new()
                             //                 .statement(Statement::Expr(Expr::new_assign(
@@ -409,7 +409,7 @@ impl TypeCache {
                                         .build(),
                                     )
                                     .cond(Expr::new_binary(i_expr.clone(), BinOp::LT, len_expr))
-                                    .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
+                                    .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
                                     .statement(Statement::Expr(Expr::new_fn_call_with_name(
                                         elem_destr,
                                         vec![Expr::new_arr_index(
@@ -652,7 +652,7 @@ fn pervasive_monadic_new_alloc(
                     .build(),
             )
             .cond(Expr::new_binary(i_expr.clone(), BinOp::LT, len_expr))
-            .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
+            .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
             .body(for_block)
             .build(),
     ));
@@ -678,7 +678,7 @@ fn pervasive_monadic_new_alloc(
                 BinOp::LT,
                 Expr::UInt(rank as u64),
             ))
-            .step(Expr::new_unary(i_expr.clone(), UnaryOp::PreInc))
+            .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
             .statement(Statement::Expr(Expr::new_assign(
                 Expr::new_arr_index(
                     Expr::new_mem_access_with_str(var_expr, "dims"),
