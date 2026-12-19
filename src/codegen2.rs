@@ -12,6 +12,12 @@ use tamago::{
 
 use crate::tir::{Node, Prim, Tir, TirOp, ValueInfo, types};
 
+struct CompileContext<'a> {
+    block: &'a mut Block,
+    scope: &'a mut Scope,
+    type_cache: &'a mut TypeCache,
+}
+
 pub fn test2(tir: &Tir) -> Scope {
     let mut type_cache = TypeCache::new();
 
@@ -112,9 +118,11 @@ pub fn test2(tir: &Tir) -> Scope {
                             Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
                             in_info,
                             out_info,
-                            &mut main_block,
-                            &mut type_cache,
-                            &mut scope,
+                            CompileContext {
+                                block: &mut main_block,
+                                scope: &mut scope,
+                                type_cache: &mut type_cache,
+                            },
                         );
                     }
                     Prim::Prim(uiua::Primitive::Sqrt) => {
@@ -124,9 +132,11 @@ pub fn test2(tir: &Tir) -> Scope {
                             Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
                             in_info,
                             out_info,
-                            &mut main_block,
-                            &mut type_cache,
-                            &mut scope,
+                            CompileContext {
+                                block: &mut main_block,
+                                scope: &mut scope,
+                                type_cache: &mut type_cache,
+                            },
                         );
                     }
                     _ => todo!(),
@@ -150,9 +160,11 @@ pub fn test2(tir: &Tir) -> Scope {
                         in_expr.clone(),
                         in_info,
                         out_info,
-                        &mut main_block,
-                        &mut type_cache,
-                        &mut scope,
+                        CompileContext {
+                            block: &mut main_block,
+                            scope: &mut scope,
+                            type_cache: &mut type_cache,
+                        },
                     );
 
                     if let Some(destr) = type_cache.mk(in_info, &mut scope).destructor {
@@ -564,16 +576,14 @@ fn pervasive_monadic_new_alloc(
     input_expr: Expr,
     input_info: &ValueInfo,
     output_info: &ValueInfo,
-    block: &mut Block,
-    type_cache: &mut TypeCache,
-    scope: &mut Scope,
+    ctx: CompileContext,
 ) -> Expr {
-    let in_entry = type_cache.mk(input_info, scope);
-    let out_entry = type_cache.mk(output_info, scope);
+    let in_entry = ctx.type_cache.mk(input_info, ctx.scope);
+    let out_entry = ctx.type_cache.mk(output_info, ctx.scope);
 
     match input_info {
         ValueInfo::Scalar(_) => {
-            block.stmts.push(Statement::Variable(
+            ctx.block.stmts.push(Statement::Variable(
                 VariableBuilder::new(var_name.clone(), out_entry.typ.clone())
                     .value(scalar_func(input_expr))
                     .build(),
@@ -585,7 +595,7 @@ fn pervasive_monadic_new_alloc(
                 unreachable!()
             };
 
-            let parent_block = block;
+            let parent_block = ctx.block;
             let mut block = Block::new().build();
 
             let rank = in_array_info
@@ -595,9 +605,9 @@ fn pervasive_monadic_new_alloc(
 
             let len_expr = mk_elem_count(input_expr.clone(), rank, &mut block);
 
-            let in_inner_entry = type_cache.get(&in_entry.inners[0]);
-            let in_elem_entry = type_cache.get(&in_inner_entry.inners[0]);
-            let out_inner_entry = type_cache.get(&out_entry.inners[0]);
+            let in_inner_entry = ctx.type_cache.get(&in_entry.inners[0]);
+            let in_elem_entry = ctx.type_cache.get(&in_inner_entry.inners[0]);
+            let out_inner_entry = ctx.type_cache.get(&out_entry.inners[0]);
 
             let new_ptr_expr = mk_var(
                 "new_ptr",
@@ -637,15 +647,18 @@ fn pervasive_monadic_new_alloc(
                 ),
                 i_expr.clone(),
             );
+            let sub_ctx = CompileContext {
+                block: &mut for_block,
+                scope: &mut *ctx.scope,
+                type_cache: &mut *ctx.type_cache,
+            };
             pervasive_monadic_new_alloc(
                 scalar_func,
                 "elem_out".to_owned(),
                 elem_in_expr,
                 in_array_info.element_type(),
                 out_array_info.element_type(),
-                &mut for_block,
-                type_cache,
-                scope,
+                sub_ctx,
             );
             for_block.stmts.push(Statement::Expr(Expr::new_assign(
                 Expr::new_arr_index(
