@@ -5,8 +5,8 @@ use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
-    AssignOp, BaseType, BinOp, Block, EncodingPrefix, Expr, Field, ForBuilder, Function,
-    GlobalStatement, IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope,
+    AssignOp, BaseType, BinOp, Block, DocComment, EncodingPrefix, Expr, Field, ForBuilder,
+    Function, GlobalStatement, IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope,
     Statement, Struct, Type, TypeBuilder, UnaryOp, VariableBuilder,
 };
 
@@ -16,7 +16,6 @@ struct CompileContext<'a> {
     block: &'a mut Block,
     scope: &'a mut Scope,
     type_cache: &'a mut TypeCache,
-    binding_cache: &'a mut BindingCache,
     tir: &'a Tir,
 }
 impl CompileContext<'_> {
@@ -25,7 +24,6 @@ impl CompileContext<'_> {
             block,
             scope: &mut *self.scope,
             type_cache: &mut *self.type_cache,
-            binding_cache: &mut *self.binding_cache,
             tir: self.tir,
         }
     }
@@ -33,7 +31,6 @@ impl CompileContext<'_> {
 
 pub fn test2(tir: &Tir) -> Scope {
     let mut type_cache = TypeCache::new();
-    let mut binding_cache = BindingCache::new();
 
     let mut scope = Scope::new()
         .global_statements(
@@ -57,15 +54,8 @@ pub fn test2(tir: &Tir) -> Scope {
         )))
         .build();
 
-    for (i, binding) in tir.bindings.iter().enumerate() {
-        let name = translate_binding(
-            binding,
-            tir,
-            &mut scope,
-            &mut type_cache,
-            &mut binding_cache,
-        );
-        binding_cache.insert(i, name);
+    for i in 0..tir.bindings.len() {
+        translate_binding(i, tir, &mut scope, &mut type_cache);
     }
 
     let mut main_block = Block::new().build();
@@ -93,7 +83,6 @@ pub fn test2(tir: &Tir) -> Scope {
             block: &mut sub_block,
             scope: &mut scope,
             type_cache: &mut type_cache,
-            binding_cache: &mut binding_cache,
             tir,
         },
     );
@@ -123,6 +112,23 @@ pub fn test2(tir: &Tir) -> Scope {
                         Expr::UInt(rank as u64),
                     ],
                 )));
+        } else if let ValueInfo::Scalar(scalar_info) = out_info
+            && let Some(fmt_s) = match scalar_info {
+                types::ScalarInfo::Bool(_) => Some("%d\n"),
+                types::ScalarInfo::Int(_, _) => Some("%lld\n"),
+                types::ScalarInfo::Float(_) => Some("%f\n"),
+                types::ScalarInfo::Char(_) => None,
+            }
+        {
+            main_block
+                .stmts
+                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                    "printf".to_owned(),
+                    vec![
+                        Expr::new_str_lit(EncodingPrefix::None, fmt_s),
+                        out_expr.clone(),
+                    ],
+                )));
         } else {
             let s = format!("[ {} ]\n", out_info.type_name());
             main_block
@@ -130,14 +136,6 @@ pub fn test2(tir: &Tir) -> Scope {
                 .push(Statement::Expr(Expr::new_fn_call_with_name(
                     "printf".to_owned(),
                     vec![Expr::new_str_lit(EncodingPrefix::None, &s)],
-                )));
-        }
-        if out_i > 0 {
-            main_block
-                .stmts
-                .push(Statement::Expr(Expr::new_fn_call_with_name(
-                    "printf".to_owned(),
-                    vec![Expr::new_str_lit(EncodingPrefix::None, "\n")],
                 )));
         }
         if let Some(destr) = type_cache.mk(out_info, &mut scope).destructor {
@@ -467,8 +465,6 @@ impl TypeCache {
     }
 }
 
-type BindingCache = HashMap<usize, String>;
-
 fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) -> Expr {
     let typ = type_cache.mk(value, scope);
 
@@ -649,7 +645,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
             },
             Node::ModPrim(..) => todo!(),
             Node::Call(binding_idx) => {
-                let func_name = ctx.binding_cache[binding_idx].clone();
+                let func_name = format!("func{binding_idx}");
                 let called_func = &ctx.tir.bindings[*binding_idx].func;
                 let mut params = tir_func
                     .graph
@@ -680,13 +676,9 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
     }
 }
 
-fn translate_binding(
-    binding: &tir::Binding,
-    tir: &Tir,
-    scope: &mut Scope,
-    type_cache: &mut TypeCache,
-    binding_cache: &mut BindingCache,
-) -> String {
+fn translate_binding(binding_idx: usize, tir: &Tir, scope: &mut Scope, type_cache: &mut TypeCache) {
+    let binding = &tir.bindings[binding_idx];
+
     let mut block = Block::new().build();
 
     let return_type = Type::ptr(Type::raw("struct uiua_exception"));
@@ -705,7 +697,6 @@ fn translate_binding(
             block: &mut block,
             scope,
             type_cache,
-            binding_cache,
             tir,
         },
     );
@@ -713,8 +704,6 @@ fn translate_binding(
     block
         .stmts
         .push(Statement::Return(Some(return_status_expr)));
-
-    let mangled_name = name_mangle(binding, scope, type_cache);
 
     let mut params = binding
         .func
@@ -735,52 +724,13 @@ fn translate_binding(
             .enumerate()
             .map(|(i, typ)| ParameterBuilder::new(format!("out{i}"), typ).build()),
     );
-    let func = Function::new(mangled_name.clone(), return_type)
+    let func = Function::new(format!("func{binding_idx}"), return_type)
         .params(params)
         .body(block)
+        .doc(DocComment::new().line(binding.func_id.to_string()).build())
         .build();
 
     scope.global_stmts.push(GlobalStatement::Function(func));
-
-    mangled_name
-}
-
-fn name_mangle(binding: &tir::Binding, scope: &mut Scope, type_cache: &mut TypeCache) -> String {
-    let base_name = binding
-        .func_id
-        .to_string()
-        .chars()
-        .map(|c| {
-            uiua::SUBSCRIPT_DIGITS
-                .into_iter()
-                .position(|sc| sc == c)
-                .map_or(c, |i| {
-                    char::from_digit(u32::try_from(i).unwrap(), 10).unwrap()
-                })
-        })
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>();
-    let inputs_descriptor = binding
-        .func
-        .meta
-        .inputs
-        .iter()
-        .map(|input_info| match input_info {
-            ValueInfo::Scalar(_) => type_cache.mk(input_info, scope).name,
-            ValueInfo::Array(array_info) => {
-                let typ_name = type_cache.mk(input_info, scope).name;
-                let fixed_descriptor = array_info
-                    .sym_shape()
-                    .unwrap()
-                    .iter()
-                    .map(|ax| if ax.as_const() == Some(1) { '1' } else { 'x' })
-                    .collect::<String>();
-                format!("{typ_name}_{fixed_descriptor}").into()
-            }
-            _ => todo!(),
-        })
-        .join("__");
-    format!("_{base_name}__{inputs_descriptor}")
 }
 
 fn pervasive_monadic_new_alloc(
@@ -808,7 +758,6 @@ fn pervasive_monadic_new_alloc(
                 unreachable!()
             };
 
-            // let parent_block = &mut *ctx.block;
             let mut block = Block::new().build();
 
             let input_expr = mk_var("input", in_entry.typ.clone(), Some(input_expr), &mut block);
