@@ -198,7 +198,7 @@ impl LoweringState {
                 writeln!(output, "{tir}")?;
             }
             Ls::C(c) => {
-                writeln!(output, "{c}")?;
+                write!(output, "{c}")?;
             }
             Ls::Dot(s) => {
                 writeln!(output, "{s}")?;
