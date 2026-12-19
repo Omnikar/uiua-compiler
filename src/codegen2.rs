@@ -1,5 +1,6 @@
 #![expect(clippy::too_many_lines, reason = "Codegen is very verbose")]
 
+use itertools::Itertools;
 use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -16,13 +17,17 @@ pub fn test2(tir: &Tir) -> Scope {
 
     let mut scope = Scope::new()
         .global_statements(
-            ["stdlib.h", "stdint.h", "stdbool.h", "stdatomic.h"]
-                .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
-                .to_vec(),
+            [
+                "uiua_runtime.h",
+                "stdlib.h",
+                "stdint.h",
+                "stdbool.h",
+                "stdatomic.h",
+                "string.h",
+            ]
+            .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
+            .to_vec(),
         )
-        .global_statement(GlobalStatement::Include(
-            IncludeBuilder::new_with_str("runtime.h").build(),
-        ))
         .global_statement(GlobalStatement::Macro(Macro::Obj(
             ObjMacro::new("RC_IMMORTAL".to_owned())
                 .value_with_str("SIZE_MAX")
@@ -36,12 +41,42 @@ pub fn test2(tir: &Tir) -> Scope {
     for node_idx in main.graph.node_indices() {
         let node = &main.graph[node_idx];
         match node {
-            Node::Input | Node::Output => {}
+            Node::Input => {}
+            Node::Output => {
+                let dep_edges = main.graph.edges(node_idx);
+                for dep_edge in dep_edges.sorted_by_key(|e| std::cmp::Reverse(e.weight().1)) {
+                    let in_info = &main.node_metas[&dep_edge.target()][dep_edge.weight().0];
+                    if let ValueInfo::Array(array_info) = in_info
+                        && let Some(types::ScalarInfo::Int(..)) = array_info.scalar_type()
+                    {
+                        let rank = array_info.sym_shape().unwrap().len();
+                        let in_expr = Expr::new_ident(format!(
+                            "val{}_{}",
+                            dep_edge.target().index(),
+                            dep_edge.weight().0,
+                        ));
+                        main_block
+                            .stmts
+                            .push(Statement::Expr(Expr::new_fn_call_with_name(
+                                "print_arr_i64".to_owned(),
+                                [
+                                    Expr::new_ptr_mem_access_with_str(
+                                        Expr::new_mem_access_with_str(in_expr.clone(), "ptr"),
+                                        "data",
+                                    ),
+                                    Expr::new_mem_access_with_str(in_expr.clone(), "dims"),
+                                    Expr::UInt(rank as u64),
+                                ]
+                                .to_vec(),
+                            )));
+                    }
+                }
+            }
             Node::Constant(value_info) => {
                 main_block.stmts.push(Statement::Variable(
                     VariableBuilder::new(
                         format!("val{}_0", node_idx.index()),
-                        type_cache.get(value_info, &mut scope).typ,
+                        type_cache.mk(value_info, &mut scope).typ,
                     )
                     .value(constant(value_info, &mut type_cache, &mut scope))
                     .build(),
@@ -53,21 +88,21 @@ pub fn test2(tir: &Tir) -> Scope {
                 let dep_idx = dep_edge.weight().0;
                 let in_info = &main.node_metas[&dep_edge.target()][0];
                 let out_info = &main.node_metas[&node_idx][0];
-                let rank = match in_info {
-                    ValueInfo::Scalar(_) => 0,
-                    ValueInfo::Array(array_info) => array_info.sym_shape().unwrap().len(),
+                match prim {
+                    Prim::Prim(uiua::Primitive::Neg) => {
+                        pervasive_monadic_new_alloc(
+                            |expr| Expr::new_unary(expr, UnaryOp::Neg),
+                            format!("val{}_0", node_idx.index()),
+                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                            in_info,
+                            out_info,
+                            &mut main_block,
+                            &mut type_cache,
+                            &mut scope,
+                        );
+                    }
                     _ => todo!(),
-                };
-                pervasive_monadic_new_alloc(
-                    Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
-                    rank,
-                    type_cache.get(in_info, &mut scope),
-                    type_cache.get(out_info, &mut scope),
-                    *prim,
-                    format!("val{}_0", node_idx.index()),
-                    &mut main_block,
-                    &type_cache,
-                );
+                }
             }
             Node::TirOp(_) => todo!(),
             Node::ModPrim(..) => todo!(),
@@ -83,64 +118,6 @@ pub fn test2(tir: &Tir) -> Scope {
     ));
 
     scope
-}
-
-pub fn test() {
-    let mut type_cache = TypeCache::new();
-
-    let mut scope = Scope::new()
-        .global_statements(
-            ["stdlib.h", "stdint.h", "stdbool.h", "stdatomic.h"]
-                .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
-                .to_vec(),
-        )
-        .global_statement(GlobalStatement::Include(
-            IncludeBuilder::new_with_str("runtime.h").build(),
-        ))
-        .global_statement(GlobalStatement::Macro(Macro::Obj(
-            ObjMacro::new("RC_IMMORTAL".to_owned())
-                .value_with_str("SIZE_MAX")
-                .build(),
-        )))
-        .build();
-
-    let mut v = uiua::Value::from([[1, 2], [3, 4]]);
-    let mut w = uiua::Value::from([[5, 6], [7, 8], [9, 10]]);
-    v.box_it();
-    w.box_it();
-    let u = v.couple_infallible(w, false);
-    let u = ValueInfo::try_from(u).unwrap();
-
-    // let u = ValueInfo::try_from(uiua::Value::from([[1, 2], [3, 4]])).unwrap();
-
-    let u_entry = type_cache.get(&u, &mut scope);
-
-    let func = Function::new("main".to_owned(), Type::base(BaseType::Int))
-        .body({
-            let mut block = Block::new()
-                .statement(Statement::Variable(
-                    VariableBuilder::new_with_str("test", u_entry.typ.clone())
-                        .value(constant(&u, &mut type_cache, &mut scope))
-                        .build(),
-                ))
-                .build();
-            pervasive_monadic_new_alloc(
-                Expr::new_ident_with_str("test"),
-                1,
-                u_entry.clone(),
-                u_entry.clone(),
-                Prim::Prim(uiua::Primitive::Neg),
-                "negated".to_owned(),
-                &mut block,
-                &type_cache,
-            );
-            block
-        })
-        .build();
-
-    scope.global_stmts.push(GlobalStatement::Function(func));
-
-    print!("{scope}");
 }
 
 fn make_const(ty: Type) -> Type {
@@ -199,7 +176,7 @@ impl TypeCache {
         Self { map }
     }
 
-    fn get(&mut self, value_info: &ValueInfo, scope: &mut Scope) -> TypeCacheEntry {
+    fn mk(&mut self, value_info: &ValueInfo, scope: &mut Scope) -> TypeCacheEntry {
         match value_info {
             ValueInfo::Scalar(scalar_info) => {
                 let name = match scalar_info {
@@ -215,7 +192,7 @@ impl TypeCache {
                     .sym_shape()
                     .expect("Unranked array raeched codegen stage")
                     .len();
-                let elem_entry = self.get(array_info.element_type(), scope);
+                let elem_entry = self.mk(array_info.element_type(), scope);
 
                 let type_name = format!("arr{rank}_{}", elem_entry.name);
                 if let Some(entry) = self.map.get(&*type_name) {
@@ -347,46 +324,8 @@ impl TypeCache {
                         let arr_expr = Expr::new_ident_with_str("arr");
                         let mut then_block = Block::new();
                         if let Some(elem_destr) = elem_entry.destructor {
-                            // then_block = then_block.statement(Statement::Variable(
-                            //     VariableBuilder::new_with_str("len", Type::base(BaseType::Size))
-                            //         .value(Expr::UInt(1))
-                            //         .build(),
-                            // ));
                             let i_expr = Expr::new_ident_with_str("i");
                             let len_expr = Expr::new_ident_with_str("len");
-                            // then_block = then_block.statement(Statement::For(
-                            //     ForBuilder::new()
-                            //         .init(ForInit::Decl(
-                            //             VariableBuilder::new_with_str(
-                            //                 "i",
-                            //                 Type::base(BaseType::Size),
-                            //             )
-                            //             .value(Expr::UInt(0))
-                            //             .build(),
-                            //         ))
-                            //         .cond(Expr::new_binary(
-                            //             i_expr.clone(),
-                            //             BinOp::LT,
-                            //             Expr::UInt(rank as u64),
-                            //         ))
-                            //         .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
-                            //         .body(
-                            //             Block::new()
-                            //                 .statement(Statement::Expr(Expr::new_assign(
-                            //                     len_expr.clone(),
-                            //                     AssignOp::MulAssign,
-                            //                     Expr::new_arr_index(
-                            //                         Expr::new_mem_access_with_str(
-                            //                             arr_expr.clone(),
-                            //                             "dims",
-                            //                         ),
-                            //                         i_expr.clone(),
-                            //                     ),
-                            //                 )))
-                            //                 .build(),
-                            //         )
-                            //         .build(),
-                            // ));
                             then_block = then_block.statement(Statement::Variable(
                                 VariableBuilder::new_with_str("len", Type::base(BaseType::Size))
                                     .value(Expr::new_fn_call_with_name(
@@ -458,13 +397,13 @@ impl TypeCache {
         }
     }
 
-    fn get_by_name(&self, name: &str) -> TypeCacheEntry {
+    fn get(&self, name: &str) -> TypeCacheEntry {
         self.map[name].clone()
     }
 }
 
 fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) -> Expr {
-    let typ = type_cache.get(value, scope);
+    let typ = type_cache.mk(value, scope);
 
     match value {
         ValueInfo::Scalar(scalar) => match *scalar {
@@ -509,7 +448,7 @@ fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) ->
             let data_stmt = GlobalStatement::Variable(
                 VariableBuilder::new(
                     data_name.clone(),
-                    make_const(type_cache.get_by_name(&typ.inners[0]).typ),
+                    make_const(type_cache.get(&typ.inners[0]).typ),
                 )
                 .value(data_value)
                 .make_static()
@@ -534,161 +473,172 @@ fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) ->
 }
 
 fn pervasive_monadic_new_alloc(
-    arr: Expr,
-    rank: usize,
-    in_type: TypeCacheEntry,
-    out_type: TypeCacheEntry,
-    // f: impl Fn(Expr) -> Expr,
-    op: Prim,
+    scalar_func: impl Fn(Expr) -> Expr,
     var_name: String,
+    input_expr: Expr,
+    input_info: &ValueInfo,
+    output_info: &ValueInfo,
     block: &mut Block,
-    type_cache: &TypeCache,
-) {
-    let parent_block = block;
+    type_cache: &mut TypeCache,
+    scope: &mut Scope,
+) -> Expr {
+    let in_entry = type_cache.mk(input_info, scope);
+    let out_entry = type_cache.mk(output_info, scope);
 
-    let mut block = Block::new().build();
+    match input_info {
+        ValueInfo::Scalar(_) => {
+            block.stmts.push(Statement::Variable(
+                VariableBuilder::new(var_name.clone(), out_entry.typ.clone())
+                    .value(scalar_func(input_expr))
+                    .build(),
+            ));
+            Expr::new_ident(var_name)
+        }
+        ValueInfo::Array(in_array_info) => {
+            let ValueInfo::Array(out_array_info) = output_info else {
+                unreachable!()
+            };
 
-    block.stmts.push(Statement::Variable(
-        VariableBuilder::new_with_str("len", Type::base(BaseType::Size))
-            .value(Expr::new_fn_call_with_name(
-                "elem_count".to_owned(),
-                vec![
-                    Expr::new_mem_access_with_str(arr.clone(), "dims"),
-                    Expr::UInt(rank as u64),
-                ],
-            ))
-            .build(),
-    ));
+            let parent_block = block;
+            let mut block = Block::new().build();
 
-    let len_expr = Expr::new_ident_with_str("len");
+            let rank = in_array_info
+                .sym_shape()
+                .expect("Unranked array reached codegen")
+                .len();
 
-    let in_inner_type = type_cache.get_by_name(&in_type.inners[0]);
-    let in_elem_type = type_cache.get_by_name(&in_inner_type.inners[0]);
-    let out_inner_type = type_cache.get_by_name(&out_type.inners[0]);
-    let out_elem_type = type_cache.get_by_name(&out_inner_type.inners[0]);
-    let new_ptr_expr = Expr::new_fn_call_with_name(
-        "malloc".to_owned(),
-        vec![Expr::new_binary(
-            Expr::new_sizeof(in_inner_type.typ),
-            BinOp::Add,
-            Expr::new_binary(
-                Expr::new_sizeof(in_elem_type.typ.clone()),
-                BinOp::Mul,
-                len_expr.clone(),
-            ),
-        )],
-    );
-    block.stmts.push(Statement::Variable(
-        VariableBuilder::new_with_str("new_ptr", Type::ptr(out_inner_type.typ.clone()))
-            .value(new_ptr_expr)
-            .build(),
-    ));
-    let new_ptr = Expr::new_ident_with_str("new_ptr");
+            let len_expr = mk_elem_count(input_expr.clone(), rank, &mut block);
 
-    block
-        .stmts
-        .push(Statement::Expr(Expr::new_fn_call_with_name(
-            "atomic_init".to_owned(),
-            vec![
-                Expr::new_unary(
-                    Expr::new_ptr_mem_access_with_str(new_ptr.clone(), "rc"),
-                    UnaryOp::AddrOf,
+            let in_inner_entry = type_cache.get(&in_entry.inners[0]);
+            let in_elem_entry = type_cache.get(&in_inner_entry.inners[0]);
+            let out_inner_entry = type_cache.get(&out_entry.inners[0]);
+
+            let new_ptr_expr = mk_var(
+                "new_ptr",
+                Type::ptr(out_inner_entry.typ),
+                Some(mk_malloc(Expr::new_binary(
+                    Expr::new_sizeof(in_inner_entry.typ),
+                    BinOp::Add,
+                    Expr::new_binary(
+                        Expr::new_sizeof(in_elem_entry.typ),
+                        BinOp::Mul,
+                        len_expr.clone(),
+                    ),
+                ))),
+                &mut block,
+            );
+
+            block
+                .stmts
+                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                    "atomic_init".to_owned(),
+                    vec![
+                        Expr::new_unary(
+                            Expr::new_ptr_mem_access_with_str(new_ptr_expr.clone(), "rc"),
+                            UnaryOp::AddrOf,
+                        ),
+                        Expr::UInt(1),
+                    ],
+                )));
+
+            let i_expr = Expr::new_ident_with_str("i");
+
+            let mut for_block = Block::new().build();
+            let elem_in_expr = Expr::new_arr_index(
+                Expr::new_ptr_mem_access_with_str(
+                    Expr::new_mem_access_with_str(input_expr.clone(), "ptr"),
+                    "data",
                 ),
-                Expr::UInt(1),
-            ],
-        )));
-
-    let i_expr = Expr::new_ident_with_str("i");
-    let input_expr = Expr::new_arr_index(
-        Expr::new_ptr_mem_access_with_str(
-            Expr::new_mem_access_with_str(arr.clone(), "ptr"),
-            "data",
-        ),
-        i_expr.clone(),
-    );
-    let mut for_block = Block::new().build();
-    let output_expr = {
-        if in_elem_type.name.starts_with("arr") {
+                i_expr.clone(),
+            );
             pervasive_monadic_new_alloc(
-                input_expr,
-                in_elem_type
-                    .name
-                    .strip_prefix("arr")
-                    .unwrap()
-                    .split_once('_')
-                    .unwrap()
-                    .0
-                    .parse()
-                    .unwrap(),
-                in_elem_type,
-                out_elem_type,
-                op,
+                scalar_func,
                 "elem_out".to_owned(),
+                elem_in_expr,
+                in_array_info.element_type(),
+                out_array_info.element_type(),
                 &mut for_block,
                 type_cache,
+                scope,
             );
-            Expr::new_ident_with_str("elem_out")
-        } else {
-            match op {
-                Prim::Prim(uiua::Primitive::Neg) => Expr::new_unary(input_expr, UnaryOp::Neg),
-                _ => todo!(),
-            }
-        }
-    };
-    for_block.stmts.push(Statement::Expr(Expr::new_assign(
-        Expr::new_arr_index(
-            Expr::new_ptr_mem_access_with_str(new_ptr.clone(), "data"),
-            i_expr.clone(),
-        ),
-        AssignOp::Assign,
-        output_expr,
-    )));
-
-    block.stmts.push(Statement::For(
-        ForBuilder::new()
-            .init_decl(
-                VariableBuilder::new_with_str("i", Type::base(BaseType::Size))
-                    .value(Expr::UInt(0))
-                    .build(),
-            )
-            .cond(Expr::new_binary(i_expr.clone(), BinOp::LT, len_expr))
-            .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
-            .body(for_block)
-            .build(),
-    ));
-
-    parent_block.stmts.push(Statement::Variable(
-        VariableBuilder::new(var_name.clone(), out_type.typ).build(),
-    ));
-    let var_expr = Expr::new_ident(var_name);
-    block.stmts.push(Statement::Expr(Expr::new_assign(
-        Expr::new_mem_access_with_str(var_expr.clone(), "ptr"),
-        AssignOp::Assign,
-        new_ptr,
-    )));
-    block.stmts.push(Statement::For(
-        ForBuilder::new()
-            .init_decl(
-                VariableBuilder::new_with_str("i", Type::base(BaseType::Size))
-                    .value(Expr::UInt(0))
-                    .build(),
-            )
-            .cond(Expr::new_binary(
-                i_expr.clone(),
-                BinOp::LT,
-                Expr::UInt(rank as u64),
-            ))
-            .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
-            .statement(Statement::Expr(Expr::new_assign(
+            for_block.stmts.push(Statement::Expr(Expr::new_assign(
                 Expr::new_arr_index(
-                    Expr::new_mem_access_with_str(var_expr, "dims"),
+                    Expr::new_ptr_mem_access_with_str(new_ptr_expr.clone(), "data"),
                     i_expr.clone(),
                 ),
                 AssignOp::Assign,
-                Expr::new_arr_index(Expr::new_mem_access_with_str(arr, "dims"), i_expr.clone()),
-            )))
-            .build(),
-    ));
+                Expr::new_ident_with_str("elem_out"),
+            )));
 
-    parent_block.stmts.push(Statement::Block(block));
+            block.stmts.push(Statement::For(
+                ForBuilder::new()
+                    .init_decl(
+                        VariableBuilder::new_with_str("i", Type::base(BaseType::Size))
+                            .value(Expr::UInt(0))
+                            .build(),
+                    )
+                    .cond(Expr::new_binary(i_expr.clone(), BinOp::LT, len_expr))
+                    .step(Expr::new_unary(i_expr, UnaryOp::Inc))
+                    .body(for_block)
+                    .build(),
+            ));
+
+            let var_expr = mk_var(var_name, out_entry.typ, None, parent_block);
+            block.stmts.push(Statement::Expr(Expr::new_assign(
+                Expr::new_mem_access_with_str(var_expr.clone(), "ptr"),
+                AssignOp::Assign,
+                new_ptr_expr,
+            )));
+            mk_memcpy(
+                Expr::new_mem_access_with_str(var_expr.clone(), "dims"),
+                Expr::new_mem_access_with_str(input_expr, "dims"),
+                Expr::new_binary(
+                    Expr::new_sizeof(Type::base(BaseType::Size)),
+                    BinOp::Mul,
+                    Expr::UInt(rank as u64),
+                ),
+                &mut block,
+            );
+            parent_block.stmts.push(Statement::Block(block));
+
+            var_expr
+        }
+        ValueInfo::Map(_) => todo!(),
+        ValueInfo::Struct(_) => todo!(),
+        ValueInfo::Enum(_) => todo!(),
+    }
+}
+
+fn mk_var(var_name: impl ToString, typ: Type, value: Option<Expr>, block: &mut Block) -> Expr {
+    let var_name = var_name.to_string();
+    let mut var = VariableBuilder::new(var_name.clone(), typ);
+    if let Some(value) = value {
+        var = var.value(value);
+    }
+    block.stmts.push(Statement::Variable(var.build()));
+    Expr::new_ident(var_name)
+}
+
+fn mk_elem_count(arr: Expr, rank: usize, block: &mut Block) -> Expr {
+    let expr = Expr::new_fn_call_with_name(
+        "elem_count".to_owned(),
+        vec![
+            Expr::new_mem_access_with_str(arr, "dims"),
+            Expr::UInt(rank as u64),
+        ],
+    );
+    mk_var("len", Type::base(BaseType::Size), Some(expr), block)
+}
+
+fn mk_malloc(size: Expr) -> Expr {
+    Expr::new_fn_call_with_name("malloc".to_owned(), vec![size])
+}
+
+fn mk_memcpy(dest: Expr, src: Expr, n: Expr, block: &mut Block) {
+    block
+        .stmts
+        .push(Statement::Expr(Expr::new_fn_call_with_name(
+            "memcpy".to_owned(),
+            vec![dest, src, n],
+        )));
 }

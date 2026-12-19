@@ -14,7 +14,7 @@ mod tir;
 mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
-mod codegen;
+// mod codegen;
 mod codegen2;
 
 #[cfg(feature = "lsp")]
