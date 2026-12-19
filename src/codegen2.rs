@@ -17,6 +17,18 @@ struct CompileContext<'a> {
     scope: &'a mut Scope,
     type_cache: &'a mut TypeCache,
     binding_cache: &'a mut BindingCache,
+    tir: &'a Tir,
+}
+impl CompileContext<'_> {
+    fn with_block<'a>(&'a mut self, block: &'a mut Block) -> CompileContext<'a> {
+        CompileContext {
+            block,
+            scope: &mut *self.scope,
+            type_cache: &mut *self.type_cache,
+            binding_cache: &mut *self.binding_cache,
+            tir: self.tir,
+        }
+    }
 }
 
 pub fn test2(tir: &Tir) -> Scope {
@@ -46,7 +58,13 @@ pub fn test2(tir: &Tir) -> Scope {
         .build();
 
     for (i, binding) in tir.bindings.iter().enumerate() {
-        let name = translate_binding(binding, &mut scope, &mut type_cache, &mut binding_cache);
+        let name = translate_binding(
+            binding,
+            tir,
+            &mut scope,
+            &mut type_cache,
+            &mut binding_cache,
+        );
         binding_cache.insert(i, name);
     }
 
@@ -76,6 +94,7 @@ pub fn test2(tir: &Tir) -> Scope {
             scope: &mut scope,
             type_cache: &mut type_cache,
             binding_cache: &mut binding_cache,
+            tir,
         },
     );
     main_block.stmts.push(Statement::Block(sub_block));
@@ -631,6 +650,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
             Node::ModPrim(..) => todo!(),
             Node::Call(binding_idx) => {
                 let func_name = ctx.binding_cache[binding_idx].clone();
+                let called_func = &ctx.tir.bindings[*binding_idx].func;
                 let mut params = tir_func
                     .graph
                     .edges(node_idx)
@@ -638,23 +658,18 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                     .map(|e| format!("val{}_{}", e.target().index(), e.weight().0))
                     .map(Expr::new_ident)
                     .collect_vec();
-                params.extend(
-                    tir_func
-                        .meta
-                        .outputs
-                        .iter()
-                        .enumerate()
-                        .map(|(out_i, out_info)| {
-                            let typ = ctx.type_cache.mk(out_info, ctx.scope).typ;
-                            let var = mk_var(
-                                format!("val{}_{out_i}", node_idx.index()),
-                                typ,
-                                None,
-                                ctx.block,
-                            );
-                            Expr::new_unary(var, UnaryOp::AddrOf)
-                        }),
-                );
+                params.extend(called_func.meta.outputs.iter().enumerate().map(
+                    |(out_i, out_info)| {
+                        let typ = ctx.type_cache.mk(out_info, ctx.scope).typ;
+                        let var = mk_var(
+                            format!("val{}_{out_i}", node_idx.index()),
+                            typ,
+                            None,
+                            ctx.block,
+                        );
+                        Expr::new_unary(var, UnaryOp::AddrOf)
+                    },
+                ));
                 ctx.block
                     .stmts
                     .push(Statement::Expr(Expr::new_fn_call_with_name(
@@ -667,6 +682,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
 
 fn translate_binding(
     binding: &tir::Binding,
+    tir: &Tir,
     scope: &mut Scope,
     type_cache: &mut TypeCache,
     binding_cache: &mut BindingCache,
@@ -690,6 +706,7 @@ fn translate_binding(
             scope,
             type_cache,
             binding_cache,
+            tir,
         },
     );
 
@@ -733,7 +750,15 @@ fn name_mangle(binding: &tir::Binding, scope: &mut Scope, type_cache: &mut TypeC
         .func_id
         .to_string()
         .chars()
-        .filter(|c| c.is_alphanumeric())
+        .map(|c| {
+            uiua::SUBSCRIPT_DIGITS
+                .into_iter()
+                .position(|sc| sc == c)
+                .map_or(c, |i| {
+                    char::from_digit(u32::try_from(i).unwrap(), 10).unwrap()
+                })
+        })
+        .filter(char::is_ascii_alphanumeric)
         .collect::<String>();
     let inputs_descriptor = binding
         .func
@@ -783,7 +808,7 @@ fn pervasive_monadic_new_alloc(
                 unreachable!()
             };
 
-            let parent_block = &mut *ctx.block;
+            // let parent_block = &mut *ctx.block;
             let mut block = Block::new().build();
 
             let input_expr = mk_var("input", in_entry.typ.clone(), Some(input_expr), &mut block);
@@ -842,12 +867,7 @@ fn pervasive_monadic_new_alloc(
                 )),
                 &mut for_block,
             );
-            let mut sub_ctx = CompileContext {
-                block: &mut for_block,
-                scope: &mut *ctx.scope,
-                type_cache: &mut *ctx.type_cache,
-                binding_cache: &mut *ctx.binding_cache,
-            };
+            let mut sub_ctx = ctx.with_block(&mut for_block);
             pervasive_monadic_new_alloc(
                 scalar_func,
                 "elem_out".to_owned(),
@@ -878,7 +898,7 @@ fn pervasive_monadic_new_alloc(
                     .build(),
             ));
 
-            let var_expr = mk_var(var_name, out_entry.typ, None, parent_block);
+            let var_expr = mk_var(var_name, out_entry.typ, None, ctx.block);
             block.stmts.push(Statement::Expr(Expr::new_assign(
                 Expr::new_mem_access_with_str(var_expr.clone(), "ptr"),
                 AssignOp::Assign,
@@ -894,7 +914,7 @@ fn pervasive_monadic_new_alloc(
                 ),
                 &mut block,
             );
-            parent_block.stmts.push(Statement::Block(block));
+            ctx.block.stmts.push(Statement::Block(block));
 
             var_expr
         }
