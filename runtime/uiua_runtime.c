@@ -44,8 +44,20 @@ void print_arr_i64(
     }
   }
 
+  printf("╭─ ");
+  for (size_t i = 0; i < rank; i++) {
+    if (i > 0) {
+      printf("×");
+    }
+    printf("%zu", dims[i]);
+  }
+  printf(" ℤ\n");
+
   for (size_t i = 0; i < len; i++) {
     size_t col = i % last;
+    if (col == 0) {
+      printf("  ");
+    }
     printf(
       "%*lld%c",
       col_widths[col],
@@ -66,6 +78,8 @@ void print_arr_i64(
     }
   }
   free(col_widths);
+
+  printf("╰─\n");
 }
 
 void print_arr_f64(
@@ -104,8 +118,20 @@ void print_arr_f64(
     }
   }
 
+  printf("╭─ ");
+  for (size_t i = 0; i < rank; i++) {
+    if (i > 0) {
+      printf("×");
+    }
+    printf("%zu", dims[i]);
+  }
+  printf(" ℝ\n");
+
   for (size_t i = 0; i < len; i++) {
     size_t col = i % last;
+    if (col == 0) {
+      printf("  ");
+    }
     printf(
       "%*f%c",
       col_widths[col],
@@ -126,4 +152,7 @@ void print_arr_f64(
     }
   }
   free(col_widths);
+
+  printf("╰─\n");
 }
+
