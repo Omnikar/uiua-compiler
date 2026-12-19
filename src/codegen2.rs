@@ -142,16 +142,27 @@ pub fn test2(tir: &Tir) -> Scope {
 
                     let out_entry = type_cache.mk(&ValueInfo::Scalar(*to), &mut scope);
 
+                    let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
+
                     pervasive_monadic_new_alloc(
                         |expr| Expr::new_cast(out_entry.typ.clone(), expr),
                         format!("val{}_0", node_idx.index()),
-                        Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                        in_expr.clone(),
                         in_info,
                         out_info,
                         &mut main_block,
                         &mut type_cache,
                         &mut scope,
                     );
+
+                    if let Some(destr) = type_cache.mk(in_info, &mut scope).destructor {
+                        main_block
+                            .stmts
+                            .push(Statement::Expr(Expr::new_fn_call_with_name(
+                                destr,
+                                vec![in_expr],
+                            )));
+                    }
                 }
                 _ => todo!(),
             },
@@ -195,6 +206,7 @@ struct TypeCacheEntry {
     name: Rc<str>,
     typ: Type,
     destructor: Option<String>,
+    retain: Option<String>,
     inners: Vec<Rc<str>>,
 }
 
@@ -218,6 +230,7 @@ impl TypeCache {
                     name: k.into(),
                     typ: Type::base(v),
                     destructor: None,
+                    retain: None,
                     inners: Vec::new(),
                 },
             )
@@ -272,6 +285,7 @@ impl TypeCache {
                             name: inner_type_name_rc.clone(),
                             typ: struc.to_type(),
                             destructor: None,
+                            retain: None,
                             inners: vec![elem_entry.name.clone()],
                         }
                     });
@@ -296,54 +310,48 @@ impl TypeCache {
                     .global_stmts
                     .push(GlobalStatement::Struct(struc.clone()));
 
+                let rc_ptr_expr = Expr::new_unary(
+                    Expr::new_ptr_mem_access_with_str(
+                        Expr::new_mem_access_with_str(Expr::new_ident_with_str("arr"), "ptr"),
+                        "rc",
+                    ),
+                    UnaryOp::AddrOf,
+                );
+                let rc_immortal_expr = Expr::new_binary(
+                    Expr::new_fn_call_with_name(
+                        "atomic_load_explicit".to_owned(),
+                        vec![
+                            rc_ptr_expr,
+                            Expr::new_ident_with_str("memory_order_relaxed"),
+                        ],
+                    ),
+                    BinOp::Eq,
+                    Expr::new_ident_with_str("RC_IMMORTAL"),
+                );
+                let rc_immortal_check = Statement::If(
+                    IfBuilder::new_with_then(
+                        rc_immortal_expr,
+                        Block::new().statement(Statement::Return(None)).build(),
+                    )
+                    .build(),
+                );
+                let mut_ptr_typ = Type::ptr(inner_entry.typ.clone());
+                let ptr_stmt = Statement::Variable(
+                    VariableBuilder::new_with_str("ptr", mut_ptr_typ.clone())
+                        .value(Expr::new_cast(
+                            mut_ptr_typ,
+                            Expr::new_mem_access_with_str(Expr::new_ident_with_str("arr"), "ptr"),
+                        ))
+                        .build(),
+                );
+                let mut_ptr_expr = Expr::new_ident_with_str("ptr");
+
                 let destructor_name = format!("{type_name}__drop");
                 let typ = struc.to_type();
 
                 let destructor = Function::new(destructor_name.clone(), Type::base(BaseType::Void))
                     .param(ParameterBuilder::new_with_str("arr", typ.clone()).build())
                     .body({
-                        let rc_ptr_expr = Expr::new_unary(
-                            Expr::new_ptr_mem_access_with_str(
-                                Expr::new_mem_access_with_str(
-                                    Expr::new_ident_with_str("arr"),
-                                    "ptr",
-                                ),
-                                "rc",
-                            ),
-                            UnaryOp::AddrOf,
-                        );
-
-                        let rc_immortal_expr = Expr::new_binary(
-                            Expr::new_fn_call_with_name(
-                                "atomic_load_explicit".to_owned(),
-                                vec![
-                                    rc_ptr_expr,
-                                    Expr::new_ident_with_str("memory_order_relaxed"),
-                                ],
-                            ),
-                            BinOp::Eq,
-                            Expr::new_ident_with_str("RC_IMMORTAL"),
-                        );
-                        let rc_immortal_check = Statement::If(
-                            IfBuilder::new_with_then(
-                                rc_immortal_expr,
-                                Block::new().statement(Statement::Return(None)).build(),
-                            )
-                            .build(),
-                        );
-                        let mut_ptr_typ = Type::ptr(inner_entry.typ.clone());
-                        let ptr_stmt = Statement::Variable(
-                            VariableBuilder::new_with_str("ptr", mut_ptr_typ.clone())
-                                .value(Expr::new_cast(
-                                    mut_ptr_typ,
-                                    Expr::new_mem_access_with_str(
-                                        Expr::new_ident_with_str("arr"),
-                                        "ptr",
-                                    ),
-                                ))
-                                .build(),
-                        );
-                        let mut_ptr_expr = Expr::new_ident_with_str("ptr");
                         let old_rc_stmt = Statement::Variable(
                             VariableBuilder::new_with_str(
                                 "old_rc",
@@ -412,12 +420,14 @@ impl TypeCache {
                                     .build(),
                             ));
                         }
-                        then_block = then_block.statement(Statement::Expr(
-                            Expr::new_fn_call_with_name("free".to_owned(), vec![mut_ptr_expr]),
-                        ));
+                        then_block =
+                            then_block.statement(Statement::Expr(Expr::new_fn_call_with_name(
+                                "free".to_owned(),
+                                vec![mut_ptr_expr.clone()],
+                            )));
                         Block::new()
-                            .statement(rc_immortal_check)
-                            .statement(ptr_stmt)
+                            .statement(rc_immortal_check.clone())
+                            .statement(ptr_stmt.clone())
                             .statement(old_rc_stmt)
                             .statement(Statement::If(
                                 IfBuilder::new_with_then(cond, then_block.build()).build(),
@@ -426,15 +436,41 @@ impl TypeCache {
                     })
                     .build();
 
+                let retain_name = format!("{type_name}__retain");
+                let retain = Function::new(retain_name.clone(), Type::base(BaseType::Void))
+                    .param(ParameterBuilder::new_with_str("arr", typ.clone()).build())
+                    .param(ParameterBuilder::new_with_str("n", Type::base(BaseType::Size)).build())
+                    .body({
+                        let rc_incr_stmt = Statement::Expr(Expr::new_fn_call_with_name(
+                            "atomic_fetch_add_explicit".to_owned(),
+                            vec![
+                                Expr::new_unary(
+                                    Expr::new_ptr_mem_access_with_str(mut_ptr_expr, "rc"),
+                                    UnaryOp::AddrOf,
+                                ),
+                                Expr::new_ident_with_str("n"),
+                                Expr::new_ident_with_str("memory_order_relaxed"),
+                            ],
+                        ));
+                        Block::new()
+                            .statement(rc_immortal_check)
+                            .statement(ptr_stmt)
+                            .statement(rc_incr_stmt)
+                            .build()
+                    })
+                    .build();
+
                 scope
                     .global_stmts
                     .push(GlobalStatement::Function(destructor));
+                scope.global_stmts.push(GlobalStatement::Function(retain));
 
                 let type_name: Rc<str> = type_name.into();
                 let entry = TypeCacheEntry {
                     name: type_name.clone(),
                     typ,
                     destructor: Some(destructor_name),
+                    retain: Some(retain_name),
                     inners: vec![inner_type_name_rc],
                 };
                 self.map.insert(type_name, entry.clone());
