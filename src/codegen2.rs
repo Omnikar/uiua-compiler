@@ -10,7 +10,7 @@ use tamago::{
     Statement, Struct, Type, TypeBuilder, UnaryOp, VariableBuilder,
 };
 
-use crate::tir::{Node, Prim, Tir, TirOp, ValueInfo, types};
+use crate::tir::{self, Node, Prim, Tir, TirOp, ValueInfo, types};
 
 struct CompileContext<'a> {
     block: &'a mut Block,
@@ -46,140 +46,80 @@ pub fn test2(tir: &Tir) -> Scope {
     let mut main_block = Block::new().build();
 
     let (main, _) = tir.main.as_ref().unwrap();
-    for node_idx in main.graph.node_indices() {
-        let node = &main.graph[node_idx];
-        match node {
-            Node::Input => {}
-            Node::Output => {
-                let dep_edges = main.graph.edges(node_idx);
-                for dep_edge in dep_edges.sorted_by_key(|e| std::cmp::Reverse(e.weight().1)) {
-                    let in_info = &main.node_metas[&dep_edge.target()][dep_edge.weight().0];
-                    if let ValueInfo::Array(array_info) = in_info
-                        && let Some(print_fn) = match array_info.element_type() {
-                            ValueInfo::Scalar(
-                                types::ScalarInfo::Bool(_) | types::ScalarInfo::Int(_, _),
-                            ) => Some("print_arr_i64"),
-                            ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_f64"),
-                            _ => None,
-                        }
-                    {
-                        let rank = array_info.sym_shape().unwrap().len();
-                        let in_expr = Expr::new_ident(format!(
-                            "val{}_{}",
-                            dep_edge.target().index(),
-                            dep_edge.weight().0,
-                        ));
-                        main_block
-                            .stmts
-                            .push(Statement::Expr(Expr::new_fn_call_with_name(
-                                print_fn.to_owned(),
-                                [
-                                    Expr::new_ptr_mem_access_with_str(
-                                        Expr::new_mem_access_with_str(in_expr.clone(), "ptr"),
-                                        "data",
-                                    ),
-                                    Expr::new_mem_access_with_str(in_expr.clone(), "dims"),
-                                    Expr::UInt(rank as u64),
-                                ]
-                                .to_vec(),
-                            )));
-                    } else {
-                        let s = format!("[ {} ]\n", in_info.type_name());
-                        main_block
-                            .stmts
-                            .push(Statement::Expr(Expr::new_fn_call_with_name(
-                                "printf".to_owned(),
-                                vec![Expr::new_str_lit(EncodingPrefix::None, &s)],
-                            )));
-                    }
+    let mut sub_block = Block::new().build();
+    for (out_i, out_info) in main.meta.outputs.iter().enumerate() {
+        let out_type = type_cache.mk(out_info, &mut scope).typ;
+        let result_expr = mk_var(
+            format!("out{out_i}_val"),
+            out_type.clone(),
+            None,
+            &mut main_block,
+        );
+        mk_var(
+            format!("out{out_i}"),
+            Type::ptr(out_type),
+            Some(Expr::new_unary(result_expr, UnaryOp::AddrOf)),
+            &mut sub_block,
+        );
+    }
+    translate_function(
+        main,
+        &mut CompileContext {
+            block: &mut sub_block,
+            scope: &mut scope,
+            type_cache: &mut type_cache,
+        },
+    );
+    main_block.stmts.push(Statement::Block(sub_block));
+    for (out_i, out_info) in main.meta.outputs.iter().enumerate().rev() {
+        let out_expr = Expr::new_ident(format!("out{out_i}_val"));
+        if let ValueInfo::Array(array_info) = out_info
+            && let Some(print_fn) = match array_info.element_type() {
+                ValueInfo::Scalar(types::ScalarInfo::Bool(_) | types::ScalarInfo::Int(..)) => {
+                    Some("print_arr_i64")
                 }
+                ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_f64"),
+                _ => None,
             }
-            Node::Constant(value_info) => {
-                main_block.stmts.push(Statement::Variable(
-                    VariableBuilder::new(
-                        format!("val{}_0", node_idx.index()),
-                        type_cache.mk(value_info, &mut scope).typ,
-                    )
-                    .value(constant(value_info, &mut type_cache, &mut scope))
-                    .build(),
-                ));
-            }
-            Node::FuncPrim(prim) => {
-                let dep_edge = main.graph.edges(node_idx).next().unwrap();
-                let dep_node = dep_edge.target().index();
-                let dep_idx = dep_edge.weight().0;
-                let in_info = &main.node_metas[&dep_edge.target()][0];
-                let out_info = &main.node_metas[&node_idx][0];
-                match prim {
-                    Prim::Prim(uiua::Primitive::Neg) => {
-                        pervasive_monadic_new_alloc(
-                            |expr| Expr::new_unary(expr, UnaryOp::Neg),
-                            format!("val{}_0", node_idx.index()),
-                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
-                            in_info,
-                            out_info,
-                            CompileContext {
-                                block: &mut main_block,
-                                scope: &mut scope,
-                                type_cache: &mut type_cache,
-                            },
-                        );
-                    }
-                    Prim::Prim(uiua::Primitive::Sqrt) => {
-                        pervasive_monadic_new_alloc(
-                            |expr| Expr::new_fn_call_with_name("sqrt".to_owned(), vec![expr]),
-                            format!("val{}_0", node_idx.index()),
-                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
-                            in_info,
-                            out_info,
-                            CompileContext {
-                                block: &mut main_block,
-                                scope: &mut scope,
-                                type_cache: &mut type_cache,
-                            },
-                        );
-                    }
-                    _ => todo!(),
-                }
-            }
-            Node::TirOp(tir_op) => match tir_op {
-                TirOp::CastNum { to, .. } => {
-                    let dep_edge = main.graph.edges(node_idx).next().unwrap();
-                    let dep_node = dep_edge.target().index();
-                    let dep_idx = dep_edge.weight().0;
-                    let in_info = &main.node_metas[&dep_edge.target()][0];
-                    let out_info = &main.node_metas[&node_idx][0];
-
-                    let out_entry = type_cache.mk(&ValueInfo::Scalar(*to), &mut scope);
-
-                    let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
-
-                    pervasive_monadic_new_alloc(
-                        |expr| Expr::new_cast(out_entry.typ.clone(), expr),
-                        format!("val{}_0", node_idx.index()),
-                        in_expr.clone(),
-                        in_info,
-                        out_info,
-                        CompileContext {
-                            block: &mut main_block,
-                            scope: &mut scope,
-                            type_cache: &mut type_cache,
-                        },
-                    );
-
-                    if let Some(destr) = type_cache.mk(in_info, &mut scope).destructor {
-                        main_block
-                            .stmts
-                            .push(Statement::Expr(Expr::new_fn_call_with_name(
-                                destr,
-                                vec![in_expr],
-                            )));
-                    }
-                }
-                _ => todo!(),
-            },
-            Node::ModPrim(..) => todo!(),
-            Node::Call(_) => todo!(),
+        {
+            let rank = array_info.sym_shape().unwrap().len();
+            main_block
+                .stmts
+                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                    print_fn.to_owned(),
+                    vec![
+                        Expr::new_ptr_mem_access_with_str(
+                            Expr::new_mem_access_with_str(out_expr.clone(), "ptr"),
+                            "data",
+                        ),
+                        Expr::new_mem_access_with_str(out_expr.clone(), "dims"),
+                        Expr::UInt(rank as u64),
+                    ],
+                )));
+        } else {
+            let s = format!("[ {} ]\n", out_info.type_name());
+            main_block
+                .stmts
+                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                    "printf".to_owned(),
+                    vec![Expr::new_str_lit(EncodingPrefix::None, &s)],
+                )));
+        }
+        if out_i > 0 {
+            main_block
+                .stmts
+                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                    "printf".to_owned(),
+                    vec![Expr::new_str_lit(EncodingPrefix::None, "\n")],
+                )));
+        }
+        if let Some(destr) = type_cache.mk(out_info, &mut scope).destructor {
+            main_block
+                .stmts
+                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                    destr,
+                    vec![out_expr],
+                )));
         }
     }
 
@@ -570,13 +510,138 @@ fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) ->
     }
 }
 
+fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
+    for node_idx in tir_func.graph.node_indices() {
+        let node = &tir_func.graph[node_idx];
+        match node {
+            Node::Input => {}
+            Node::Output => {
+                for dep_edge in tir_func.graph.edges(node_idx) {
+                    let out_param_name = format!("out{}", dep_edge.weight().1);
+                    let val_name =
+                        format!("val{}_{}", dep_edge.target().index(), dep_edge.weight().0);
+                    ctx.block.stmts.push(Statement::Expr(Expr::new_assign(
+                        Expr::new_unary(Expr::new_ident(out_param_name), UnaryOp::Deref),
+                        AssignOp::Assign,
+                        Expr::new_ident(val_name),
+                    )));
+                }
+            }
+            Node::Constant(value_info) => {
+                ctx.block.stmts.push(Statement::Variable(
+                    VariableBuilder::new(
+                        format!("val{}_0", node_idx.index()),
+                        ctx.type_cache.mk(value_info, ctx.scope).typ,
+                    )
+                    .value(constant(value_info, ctx.type_cache, ctx.scope))
+                    .build(),
+                ));
+            }
+            Node::FuncPrim(prim) => {
+                let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
+                let dep_node = dep_edge.target().index();
+                let dep_idx = dep_edge.weight().0;
+                let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+                let out_info = &tir_func.node_metas[&node_idx][0];
+                match prim {
+                    Prim::Prim(uiua::Primitive::Neg) => {
+                        pervasive_monadic_new_alloc(
+                            |expr| Expr::new_unary(expr, UnaryOp::Neg),
+                            format!("val{}_0", node_idx.index()),
+                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                            in_info,
+                            out_info,
+                            ctx,
+                        );
+                    }
+                    Prim::Prim(uiua::Primitive::Sqrt) => {
+                        pervasive_monadic_new_alloc(
+                            |expr| Expr::new_fn_call_with_name("sqrt".to_owned(), vec![expr]),
+                            format!("val{}_0", node_idx.index()),
+                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                            in_info,
+                            out_info,
+                            ctx,
+                        );
+                    }
+                    _ => todo!(),
+                }
+            }
+            Node::TirOp(tir_op) => match tir_op {
+                TirOp::CastNum { to, .. } => {
+                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
+                    let dep_node = dep_edge.target().index();
+                    let dep_idx = dep_edge.weight().0;
+                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+                    let out_info = &tir_func.node_metas[&node_idx][0];
+
+                    let out_entry = ctx.type_cache.mk(&ValueInfo::Scalar(*to), ctx.scope);
+
+                    let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
+
+                    pervasive_monadic_new_alloc(
+                        |expr| Expr::new_cast(out_entry.typ.clone(), expr),
+                        format!("val{}_0", node_idx.index()),
+                        in_expr.clone(),
+                        in_info,
+                        out_info,
+                        ctx,
+                    );
+
+                    if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
+                        ctx.block
+                            .stmts
+                            .push(Statement::Expr(Expr::new_fn_call_with_name(
+                                destr,
+                                vec![in_expr],
+                            )));
+                    }
+                }
+                _ => todo!(),
+            },
+            Node::ModPrim(..) => todo!(),
+            Node::Call(_) => todo!(),
+        }
+    }
+}
+
+fn name_mangle(binding: &tir::Binding, type_cache: &mut TypeCache, scope: &mut Scope) -> String {
+    let base_name = binding
+        .func_id
+        .to_string()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>();
+    let inputs_descriptor = binding
+        .func
+        .meta
+        .inputs
+        .iter()
+        .map(|input_info| match input_info {
+            ValueInfo::Scalar(_) => type_cache.mk(input_info, scope).name,
+            ValueInfo::Array(array_info) => {
+                let typ_name = type_cache.mk(input_info, scope).name;
+                let fixed_descriptor = array_info
+                    .sym_shape()
+                    .unwrap()
+                    .iter()
+                    .map(|ax| if ax.as_const() == Some(1) { '1' } else { 'x' })
+                    .collect::<String>();
+                format!("{typ_name}_{fixed_descriptor}").into()
+            }
+            _ => todo!(),
+        })
+        .join("__");
+    format!("_{base_name}__{inputs_descriptor}")
+}
+
 fn pervasive_monadic_new_alloc(
     scalar_func: impl Fn(Expr) -> Expr,
     var_name: String,
     input_expr: Expr,
     input_info: &ValueInfo,
     output_info: &ValueInfo,
-    ctx: CompileContext,
+    ctx: &mut CompileContext,
 ) -> Expr {
     let in_entry = ctx.type_cache.mk(input_info, ctx.scope);
     let out_entry = ctx.type_cache.mk(output_info, ctx.scope);
@@ -595,7 +660,7 @@ fn pervasive_monadic_new_alloc(
                 unreachable!()
             };
 
-            let parent_block = ctx.block;
+            let parent_block = &mut *ctx.block;
             let mut block = Block::new().build();
 
             let input_expr = mk_var("input", in_entry.typ.clone(), Some(input_expr), &mut block);
@@ -654,7 +719,7 @@ fn pervasive_monadic_new_alloc(
                 )),
                 &mut for_block,
             );
-            let sub_ctx = CompileContext {
+            let mut sub_ctx = CompileContext {
                 block: &mut for_block,
                 scope: &mut *ctx.scope,
                 type_cache: &mut *ctx.type_cache,
@@ -665,7 +730,7 @@ fn pervasive_monadic_new_alloc(
                 elem_in_expr,
                 in_array_info.element_type(),
                 out_array_info.element_type(),
-                sub_ctx,
+                &mut sub_ctx,
             );
             for_block.stmts.push(Statement::Expr(Expr::new_assign(
                 Expr::new_arr_index(
