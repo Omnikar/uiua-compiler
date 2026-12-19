@@ -238,7 +238,7 @@ pub mod types {
     use super::{SymShape, ValueInfo};
     use crate::tir::polynomial::Expr;
 
-    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
     pub enum ScalarInfo {
         Bool(Option<bool>),
         /// Bool stores whether this represents integer-or-infinity
@@ -302,6 +302,15 @@ pub mod types {
                     f(val)
                 }
             })
+        }
+
+        pub fn erase_known(self) -> Self {
+            match self {
+                ScalarInfo::Bool(_) => ScalarInfo::Bool(None),
+                ScalarInfo::Int(_, maybe_inf) => ScalarInfo::Int(None, maybe_inf),
+                ScalarInfo::Float(_) => ScalarInfo::Float(None),
+                ScalarInfo::Char(_) => ScalarInfo::Char(None),
+            }
         }
     }
 

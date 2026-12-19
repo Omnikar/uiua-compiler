@@ -268,10 +268,29 @@ fn translate_node(uir_node_idx: NodeIndex, tr: &FunctionTranslator) -> Result<()
             impls::translate_function_call(uiua_func, &inputs, ctx, uir_node_idx, tr)?;
         }
         uir::Node::FuncPrim(prim) if let Some(impl_fn) = impls::monadic_prim(*prim) => {
-            let [input_info] = tr.infos([inputs[0]]);
+            let mut input = inputs[0];
+            let [input_info] = tr.infos([input]);
             let output_info = impl_fn(input_info, ctx)?;
+            if let Some(input_scalar) = input_info.scalar_type().map(types::ScalarInfo::erase_known)
+                && let Some(output_scalar) = output_info
+                    .scalar_type()
+                    .map(types::ScalarInfo::erase_known)
+                && output_scalar != input_scalar
+            {
+                let mut cast_output_info = input_info.clone();
+                cast_output_info.upcast_scalars(output_scalar);
+                let [(cast_out, _)] = tr.add_node(
+                    tir::Node::TirOp(tir::TirOp::CastNum {
+                        from: input_scalar,
+                        to: output_scalar,
+                    }),
+                    [cast_output_info],
+                    [input],
+                );
+                input = cast_out;
+            }
             let [(output, _)] =
-                tr.add_node(tir::Node::FuncPrim(prim.into()), [output_info], inputs);
+                tr.add_node(tir::Node::FuncPrim(prim.into()), [output_info], [input]);
             tr.associate((uir_node_idx, 0), output);
         }
         uir::Node::FuncPrim(prim) if let Some(impl_fn) = impls::dyadic_prim(*prim) => {

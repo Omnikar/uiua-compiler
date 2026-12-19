@@ -10,7 +10,7 @@ use tamago::{
     Statement, Struct, Type, TypeBuilder, UnaryOp, VariableBuilder,
 };
 
-use crate::tir::{Node, Prim, Tir, ValueInfo, types};
+use crate::tir::{Node, Prim, Tir, TirOp, ValueInfo, types};
 
 pub fn test2(tir: &Tir) -> Scope {
     let mut type_cache = TypeCache::new();
@@ -25,6 +25,7 @@ pub fn test2(tir: &Tir) -> Scope {
                 "stdatomic.h",
                 "stdio.h",
                 "string.h",
+                "math.h",
             ]
             .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
             .to_vec(),
@@ -48,8 +49,13 @@ pub fn test2(tir: &Tir) -> Scope {
                 for dep_edge in dep_edges.sorted_by_key(|e| std::cmp::Reverse(e.weight().1)) {
                     let in_info = &main.node_metas[&dep_edge.target()][dep_edge.weight().0];
                     if let ValueInfo::Array(array_info) = in_info
-                        && let ValueInfo::Scalar(types::ScalarInfo::Int(..)) =
-                            array_info.element_type()
+                        && let Some(print_fn) = match array_info.element_type() {
+                            ValueInfo::Scalar(
+                                types::ScalarInfo::Bool(_) | types::ScalarInfo::Int(_, _),
+                            ) => Some("print_arr_i64"),
+                            ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_f64"),
+                            _ => None,
+                        }
                     {
                         let rank = array_info.sym_shape().unwrap().len();
                         let in_expr = Expr::new_ident(format!(
@@ -60,7 +66,7 @@ pub fn test2(tir: &Tir) -> Scope {
                         main_block
                             .stmts
                             .push(Statement::Expr(Expr::new_fn_call_with_name(
-                                "print_arr_i64".to_owned(),
+                                print_fn.to_owned(),
                                 [
                                     Expr::new_ptr_mem_access_with_str(
                                         Expr::new_mem_access_with_str(in_expr.clone(), "ptr"),
@@ -111,10 +117,44 @@ pub fn test2(tir: &Tir) -> Scope {
                             &mut scope,
                         );
                     }
+                    Prim::Prim(uiua::Primitive::Sqrt) => {
+                        pervasive_monadic_new_alloc(
+                            |expr| Expr::new_fn_call_with_name("sqrt".to_owned(), vec![expr]),
+                            format!("val{}_0", node_idx.index()),
+                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                            in_info,
+                            out_info,
+                            &mut main_block,
+                            &mut type_cache,
+                            &mut scope,
+                        );
+                    }
                     _ => todo!(),
                 }
             }
-            Node::TirOp(_) => todo!(),
+            Node::TirOp(tir_op) => match tir_op {
+                TirOp::CastNum { to, .. } => {
+                    let dep_edge = main.graph.edges(node_idx).next().unwrap();
+                    let dep_node = dep_edge.target().index();
+                    let dep_idx = dep_edge.weight().0;
+                    let in_info = &main.node_metas[&dep_edge.target()][0];
+                    let out_info = &main.node_metas[&node_idx][0];
+
+                    let out_entry = type_cache.mk(&ValueInfo::Scalar(*to), &mut scope);
+
+                    pervasive_monadic_new_alloc(
+                        |expr| Expr::new_cast(out_entry.typ.clone(), expr),
+                        format!("val{}_0", node_idx.index()),
+                        Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                        in_info,
+                        out_info,
+                        &mut main_block,
+                        &mut type_cache,
+                        &mut scope,
+                    );
+                }
+                _ => todo!(),
+            },
             Node::ModPrim(..) => todo!(),
             Node::Call(_) => todo!(),
         }

@@ -7,3 +7,8 @@ void print_arr_i64(
   const size_t dims[],
   const size_t rank
 );
+void print_arr_f64(
+  const double data[],
+  const size_t dims[],
+  const size_t rank
+);
