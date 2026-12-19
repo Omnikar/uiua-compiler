@@ -69,7 +69,7 @@ fn float_func(
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(b) => S::Float(b.map(|b| func(f64::from(b)))),
-            S::Int(i, inf) => S::Float(S::int_to_float(i, inf)),
+            S::Int(i, inf) => S::Float(S::int_to_float(i, inf).map(func)),
             S::Float(f) => S::Float(f.map(func)),
             S::Char(_) => ctx.error(error())?,
         })

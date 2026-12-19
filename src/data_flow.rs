@@ -138,7 +138,7 @@ fn simulate_data_flow(uiua_node: &uiua::Node) -> Result<Function, Error> {
     reason = "This function comprises one giant `match` block for handling stack manipulation"
 )]
 fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Result<(), Error> {
-    let sig = uiua_node.sig().map_err(|e| Error::Other(e.to_string()))?;
+    let mut sig = uiua_node.sig().map_err(|e| Error::Other(e.to_string()))?;
     func_graph.extend_args(sig.args());
 
     // NOTE: Nodes must be added in an order corresponding to the order in which they would execute
@@ -266,8 +266,8 @@ fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Re
                 process_node(&func.node, func_graph)?;
             }
         }
-        UNode::ImplMod(Ip::SidedBracket(_sided_subscript), _funcs, _span) => {
-            todo!("Subscripted `bracket` has not been implemented yet.")
+        UNode::ImplMod(Ip::SidedBracket(sided_subscript), funcs, _span) => {
+            sided_bracket(Some(sided_subscript), funcs.iter(), func_graph)?;
         }
         UNode::Mod(Pr::Below, funcs, _span) => {
             let func = &funcs[0];
@@ -276,6 +276,12 @@ fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Re
                 .extend(top_n(&func_graph.stack, func.sig.args()).to_vec());
             process_node(&func.node, func_graph)?;
         }
+        UNode::Mod(Pr::Above, funcs, _span) => {
+            let func = &funcs[0];
+            let saved = top_n(&func_graph.stack, func.sig.args()).to_vec();
+            process_node(&func.node, func_graph)?;
+            func_graph.stack.extend(saved);
+        }
         UNode::Mod(Pr::Both, funcs, _span) => {
             let func = &funcs[0];
             let saved = drain_top_n(&mut func_graph.stack, func.sig.args()).collect_vec();
@@ -283,8 +289,14 @@ fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Re
             func_graph.stack.extend(saved);
             process_node(&func.node, func_graph)?;
         }
-        UNode::ImplMod(Ip::BothImpl(_subscript), _funcs, _span) => {
-            todo!("Subscripted `both` has not been implemented yet.")
+        UNode::ImplMod(Ip::BothImpl(subscript), funcs, _span) => {
+            let func = &funcs[0];
+            let n = subscript.num.unwrap_or(2) as usize;
+            sided_bracket(
+                subscript.side.as_ref(),
+                std::iter::repeat_n(func, n),
+                func_graph,
+            )?;
         }
         UNode::Run(sub_nodes) => {
             for sub_node in sub_nodes {
@@ -329,6 +341,37 @@ fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Re
                     span,
                 )),
                 UNode::Call(func, span) => Some((Node::Call(func.clone()), span)),
+                UNode::Array {
+                    len,
+                    inner,
+                    boxed,
+                    span,
+                    ..
+                } => {
+                    process_node(inner, func_graph)?;
+                    sig = uiua::Signature::new(*len, 1);
+                    Some((
+                        Node::CoupleN {
+                            n: *len,
+                            boxed: *boxed,
+                        },
+                        span,
+                    ))
+                }
+                UNode::Format(parts, span) => Some((
+                    Node::FormatString {
+                        parts: parts.iter().map(Into::into).collect(),
+                        pattern_match: false,
+                    },
+                    span,
+                )),
+                UNode::MatchFormatPattern(parts, span) => Some((
+                    Node::FormatString {
+                        parts: parts.iter().map(Into::into).collect(),
+                        pattern_match: true,
+                    },
+                    span,
+                )),
                 _ => None,
             }
         } =>
@@ -363,6 +406,48 @@ fn top_n<T>(slice: &[T], n: usize) -> &[T] {
 
 fn drain_top_n<T>(stack: &mut Vec<T>, n: usize) -> impl DoubleEndedIterator<Item = T> {
     stack.drain(stack.len() - n..)
+}
+
+fn sided_bracket<'a>(
+    subscript: Option<&uiua::SidedSubscript>,
+    funcs: impl Iterator<Item = &'a uiua::SigNode>,
+    func_graph: &mut WorkingFuncGraph,
+) -> Result<(), Error> {
+    let funcs = funcs.collect_vec();
+
+    let (top_save_n, bot_save_n) = match subscript {
+        Some(side_sub) => {
+            let n = side_sub.n.unwrap_or(1);
+            match side_sub.side {
+                uiua::SubSide::Left => (n, 0),
+                uiua::SubSide::Right => (0, n),
+            }
+        }
+        None => (0, 0),
+    };
+    let saved_top = drain_top_n(&mut func_graph.stack, top_save_n).collect_vec();
+
+    let not_saved_counts = funcs
+        .iter()
+        .map(|func| func.sig.args().saturating_sub(top_save_n + bot_save_n))
+        .collect_vec();
+
+    let mut not_saved_args = drain_top_n(&mut func_graph.stack, not_saved_counts.iter().sum())
+        .rev()
+        .collect_vec();
+
+    let saved_bot = drain_top_n(&mut func_graph.stack, bot_save_n).collect_vec();
+
+    for (func, not_saved_n) in funcs.into_iter().zip(not_saved_counts).rev() {
+        func_graph.stack.extend_from_slice(&saved_bot);
+        func_graph
+            .stack
+            .extend(drain_top_n(&mut not_saved_args, not_saved_n).rev());
+        func_graph.stack.extend_from_slice(&saved_top);
+        process_node(&func.node, func_graph)?;
+    }
+
+    Ok(())
 }
 
 // --- Datadef (struct/enum) detection ---

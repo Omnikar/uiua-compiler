@@ -75,6 +75,9 @@ lsp = [
   "dep:ureq",
 ]
 
+[lints.clippy]
+mod_module_files = "deny"
+
 [profile.release]
 opt-level = "s"
 strip = true
