@@ -5,9 +5,9 @@ use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
-    AssignOp, BaseType, BinOp, Block, Expr, Field, ForBuilder, Function, GlobalStatement,
-    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Type,
-    TypeBuilder, UnaryOp, VariableBuilder,
+    AssignOp, BaseType, BinOp, Block, EncodingPrefix, Expr, Field, ForBuilder, Function,
+    GlobalStatement, IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope,
+    Statement, Struct, Type, TypeBuilder, UnaryOp, VariableBuilder,
 };
 
 use crate::tir::{Node, Prim, Tir, ValueInfo, types};
@@ -23,6 +23,7 @@ pub fn test2(tir: &Tir) -> Scope {
                 "stdint.h",
                 "stdbool.h",
                 "stdatomic.h",
+                "stdio.h",
                 "string.h",
             ]
             .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
@@ -47,7 +48,8 @@ pub fn test2(tir: &Tir) -> Scope {
                 for dep_edge in dep_edges.sorted_by_key(|e| std::cmp::Reverse(e.weight().1)) {
                     let in_info = &main.node_metas[&dep_edge.target()][dep_edge.weight().0];
                     if let ValueInfo::Array(array_info) = in_info
-                        && let Some(types::ScalarInfo::Int(..)) = array_info.scalar_type()
+                        && let ValueInfo::Scalar(types::ScalarInfo::Int(..)) =
+                            array_info.element_type()
                     {
                         let rank = array_info.sym_shape().unwrap().len();
                         let in_expr = Expr::new_ident(format!(
@@ -68,6 +70,14 @@ pub fn test2(tir: &Tir) -> Scope {
                                     Expr::UInt(rank as u64),
                                 ]
                                 .to_vec(),
+                            )));
+                    } else {
+                        let s = format!("[ {} ]\n", in_info.type_name());
+                        main_block
+                            .stmts
+                            .push(Statement::Expr(Expr::new_fn_call_with_name(
+                                "printf".to_owned(),
+                                vec![Expr::new_str_lit(EncodingPrefix::None, &s)],
                             )));
                     }
                 }
