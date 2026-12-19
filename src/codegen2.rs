@@ -61,34 +61,16 @@ pub fn test2(tir: &Tir) -> Scope {
     let mut main_block = Block::new().build();
 
     let (main, _) = tir.main.as_ref().unwrap();
-    let mut sub_block = Block::new().build();
-    for (out_i, out_info) in main.meta.outputs.iter().enumerate() {
-        let out_type = type_cache.mk(out_info, &mut scope).typ;
-        let result_expr = mk_var(
-            format!("out{out_i}_val"),
-            out_type.clone(),
-            None,
-            &mut main_block,
-        );
-        mk_var(
-            format!("out{out_i}"),
-            Type::ptr(out_type),
-            Some(Expr::new_unary(result_expr, UnaryOp::AddrOf)),
-            &mut sub_block,
-        );
-    }
-    translate_function(
+    let (out_exprs, return_status_expr) = translate_function(
         main,
         &mut CompileContext {
-            block: &mut sub_block,
+            block: &mut main_block,
             scope: &mut scope,
             type_cache: &mut type_cache,
             tir,
         },
     );
-    main_block.stmts.push(Statement::Block(sub_block));
-    for (out_i, out_info) in main.meta.outputs.iter().enumerate().rev() {
-        let out_expr = Expr::new_ident(format!("out{out_i}_val"));
+    for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs) {
         if let ValueInfo::Array(array_info) = out_info
             && let Some(print_fn) = match array_info.element_type() {
                 ValueInfo::Scalar(types::ScalarInfo::Bool(_) | types::ScalarInfo::Int(..)) => {
@@ -143,7 +125,7 @@ pub fn test2(tir: &Tir) -> Scope {
                 .stmts
                 .push(Statement::Expr(Expr::new_fn_call_with_name(
                     destr,
-                    vec![out_expr],
+                    vec![out_expr, Expr::UInt(1)],
                 )));
         }
     }
@@ -328,7 +310,9 @@ impl TypeCache {
 
                 let destructor = Function::new(destructor_name.clone(), Type::base(BaseType::Void))
                     .param(ParameterBuilder::new_with_str("arr", typ.clone()).build())
+                    .param(ParameterBuilder::new_with_str("n", Type::base(BaseType::Size)).build())
                     .body({
+                        let n_expr = Expr::new_ident_with_str("n");
                         let old_rc_stmt = Statement::Variable(
                             VariableBuilder::new_with_str(
                                 "old_rc",
@@ -344,7 +328,7 @@ impl TypeCache {
                                         ),
                                         UnaryOp::AddrOf,
                                     ),
-                                    Expr::Int(1),
+                                    n_expr.clone(),
                                     Expr::new_ident_with_str("memory_order_acq_rel"),
                                 ],
                             ))
@@ -353,8 +337,8 @@ impl TypeCache {
 
                         let cond = Expr::new_binary(
                             Expr::new_ident_with_str("old_rc"),
-                            BinOp::Eq,
-                            Expr::UInt(1),
+                            BinOp::LTE,
+                            n_expr.clone(),
                         );
                         let arr_expr = Expr::new_ident_with_str("arr");
                         let mut then_block = Block::new();
@@ -386,13 +370,16 @@ impl TypeCache {
                                     .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
                                     .statement(Statement::Expr(Expr::new_fn_call_with_name(
                                         elem_destr,
-                                        vec![Expr::new_arr_index(
-                                            Expr::new_ptr_mem_access_with_str(
-                                                mut_ptr_expr.clone(),
-                                                "data",
+                                        vec![
+                                            Expr::new_arr_index(
+                                                Expr::new_ptr_mem_access_with_str(
+                                                    mut_ptr_expr.clone(),
+                                                    "data",
+                                                ),
+                                                i_expr,
                                             ),
-                                            i_expr,
-                                        )],
+                                            n_expr,
+                                        ],
                                     )))
                                     .build(),
                             ));
@@ -535,21 +522,54 @@ fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) ->
     }
 }
 
-fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
+fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Vec<Expr>, Expr) {
+    let mut owned_vals = tir_func
+        .meta
+        .inputs
+        .iter()
+        .enumerate()
+        .map(|(i, info)| (format!("val0_{i}"), (info, 1)))
+        .collect::<HashMap<String, (&ValueInfo, u64)>>();
+
+    let exception_type = Type::raw("struct uiua_exception");
+    // TODO: Actually do stuff with this
+    let return_status_expr = mk_var(
+        "return_status",
+        Type::ptr(exception_type.clone()),
+        Some(Expr::new_null()),
+        ctx.block,
+    );
+
+    let mut output_exprs = Vec::new();
+
+    thread_local! {
+        static EXCEPTION_LABEL_I: std::cell::Cell<usize> = 0.into();
+    }
+    let exception_label_i = EXCEPTION_LABEL_I.get();
+    let exception_label = format!("exception_{exception_label_i}");
+    EXCEPTION_LABEL_I.set(exception_label_i + 1);
+
     for node_idx in tir_func.graph.node_indices() {
         let node = &tir_func.graph[node_idx];
         match node {
             Node::Input => {}
             Node::Output => {
-                for dep_edge in tir_func.graph.edges(node_idx) {
-                    let out_param_name = format!("out{}", dep_edge.weight().1);
+                for dep_edge in tir_func
+                    .graph
+                    .edges(node_idx)
+                    .sorted_by_key(|e| e.weight().1)
+                {
                     let val_name =
                         format!("val{}_{}", dep_edge.target().index(), dep_edge.weight().0);
-                    ctx.block.stmts.push(Statement::Expr(Expr::new_assign(
-                        Expr::new_unary(Expr::new_ident(out_param_name), UnaryOp::Deref),
-                        AssignOp::Assign,
-                        Expr::new_ident(val_name),
-                    )));
+
+                    if let Some((_, n)) = owned_vals.get_mut(&val_name) {
+                        *n -= 1;
+                        if *n == 0 {
+                            owned_vals.remove(&val_name);
+                        }
+                    }
+
+                    output_exprs.push(Expr::new_ident(val_name));
                 }
             }
             Node::Constant(value_info) => {
@@ -571,10 +591,12 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                 let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
                 match prim {
                     Prim::Prim(uiua::Primitive::Neg) => {
+                        let old_ident = format!("val{dep_node}_{dep_idx}");
+                        let new_ident = format!("val{}_0", node_idx.index());
                         pervasive_monadic_new_alloc(
                             |expr| Expr::new_unary(expr, UnaryOp::Neg),
-                            format!("val{}_0", node_idx.index()),
-                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                            new_ident.clone(),
+                            Expr::new_ident(old_ident.clone()),
                             in_info,
                             out_info,
                             ctx,
@@ -585,15 +607,25 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                                 .stmts
                                 .push(Statement::Expr(Expr::new_fn_call_with_name(
                                     destr,
-                                    vec![in_expr],
+                                    vec![in_expr, Expr::UInt(1)],
                                 )));
                         }
+
+                        if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
+                            *n -= 1;
+                            if *n == 0 {
+                                owned_vals.remove(&old_ident);
+                            }
+                        }
+                        owned_vals.insert(new_ident, (out_info, 1));
                     }
                     Prim::Prim(uiua::Primitive::Sqrt) => {
+                        let old_ident = format!("val{dep_node}_{dep_idx}");
+                        let new_ident = format!("val{}_0", node_idx.index());
                         pervasive_monadic_new_alloc(
                             |expr| Expr::new_fn_call_with_name("sqrt".to_owned(), vec![expr]),
-                            format!("val{}_0", node_idx.index()),
-                            Expr::new_ident(format!("val{dep_node}_{dep_idx}")),
+                            new_ident.clone(),
+                            Expr::new_ident(old_ident.clone()),
                             in_info,
                             out_info,
                             ctx,
@@ -604,9 +636,17 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                                 .stmts
                                 .push(Statement::Expr(Expr::new_fn_call_with_name(
                                     destr,
-                                    vec![in_expr],
+                                    vec![in_expr, Expr::UInt(1)],
                                 )));
                         }
+
+                        if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
+                            *n -= 1;
+                            if *n == 0 {
+                                owned_vals.remove(&old_ident);
+                            }
+                        }
+                        owned_vals.insert(new_ident, (out_info, 1));
                     }
                     _ => todo!(),
                 }
@@ -621,11 +661,14 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
 
                     let out_entry = ctx.type_cache.mk(&ValueInfo::Scalar(*to), ctx.scope);
 
-                    let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
+                    let old_ident = format!("val{dep_node}_{dep_idx}");
+                    let new_ident = format!("val{}_0", node_idx.index());
+
+                    let in_expr = Expr::new_ident(old_ident.clone());
 
                     pervasive_monadic_new_alloc(
                         |expr| Expr::new_cast(out_entry.typ.clone(), expr),
-                        format!("val{}_0", node_idx.index()),
+                        new_ident.clone(),
                         in_expr.clone(),
                         in_info,
                         out_info,
@@ -637,9 +680,17 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                             .stmts
                             .push(Statement::Expr(Expr::new_fn_call_with_name(
                                 destr,
-                                vec![in_expr],
+                                vec![in_expr, Expr::UInt(1)],
                             )));
                     }
+
+                    if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
+                        *n -= 1;
+                        if *n == 0 {
+                            owned_vals.remove(&old_ident);
+                        }
+                    }
+                    owned_vals.insert(new_ident, (out_info, 1));
                 }
                 _ => todo!(),
             },
@@ -673,7 +724,56 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                     )));
             }
         }
+
+        let mut usage_counts = Vec::new();
+        for edge in tir_func
+            .graph
+            .edges_directed(node_idx, petgraph::Direction::Incoming)
+        {
+            let out_i = edge.weight().0;
+            if usage_counts.len() <= out_i {
+                usage_counts.resize(out_i + 1, 0);
+            }
+            usage_counts[out_i] += 1;
+        }
+        for (out_i, usage_count) in usage_counts.into_iter().enumerate() {
+            if usage_count == 1 {
+                continue;
+            }
+            let out_info = &tir_func.node_metas[&node_idx][out_i];
+            let entry = ctx.type_cache.mk(out_info, ctx.scope);
+            if let Some((f, n)) = if usage_count == 0 {
+                entry.destructor.map(|destr| (destr, 1))
+            } else {
+                entry.retain.map(|retain| (retain, usage_count - 1))
+            } {
+                ctx.block
+                    .stmts
+                    .push(Statement::Expr(Expr::new_fn_call_with_name(
+                        f,
+                        vec![
+                            Expr::new_ident(format!("val{}_{out_i}", node_idx.index())),
+                            Expr::UInt(n),
+                        ],
+                    )));
+            }
+        }
     }
+
+    for (name, (info, owned_count)) in owned_vals {
+        if let Some(destr) = ctx.type_cache.mk(info, ctx.scope).destructor {
+            ctx.block
+                .stmts
+                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                    destr,
+                    vec![Expr::new_ident(name), Expr::UInt(owned_count)],
+                )));
+        }
+    }
+
+    ctx.block.stmts.push(Statement::Label(exception_label));
+
+    (output_exprs, return_status_expr)
 }
 
 fn translate_binding(binding_idx: usize, tir: &Tir, scope: &mut Scope, type_cache: &mut TypeCache) {
@@ -683,15 +783,7 @@ fn translate_binding(binding_idx: usize, tir: &Tir, scope: &mut Scope, type_cach
 
     let return_type = Type::ptr(Type::raw("struct uiua_exception"));
 
-    // TODO: Actually do stuff with this
-    let return_status_expr = mk_var(
-        "return_status",
-        return_type.clone(),
-        Some(Expr::new_null()),
-        &mut block,
-    );
-
-    translate_function(
+    let (out_exprs, return_status_expr) = translate_function(
         &binding.func,
         &mut CompileContext {
             block: &mut block,
@@ -700,6 +792,13 @@ fn translate_binding(binding_idx: usize, tir: &Tir, scope: &mut Scope, type_cach
             tir,
         },
     );
+    for (out_i, out_expr) in out_exprs.into_iter().enumerate() {
+        block.stmts.push(Statement::Expr(Expr::new_assign(
+            Expr::new_unary(Expr::new_ident(format!("out{out_i}")), UnaryOp::Deref),
+            AssignOp::Assign,
+            out_expr,
+        )));
+    }
 
     block
         .stmts
