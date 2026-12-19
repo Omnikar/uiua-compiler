@@ -13,6 +13,7 @@ use lsp_types::{
 };
 
 use crate::{
+    LspArgs,
     analysis::{self, construct_tir, error::Msg},
     data_flow::{self, construct_uir},
     lsp::graph_builder::Graph,
@@ -34,7 +35,7 @@ impl LspError {
     }
 }
 
-pub fn run_lsp(open_viewer: bool) -> Result<(), LspError> {
+pub fn run_lsp(lsp_args: LspArgs) -> Result<(), LspError> {
     let (connection, io_threads) = Connection::stdio();
 
     let capabilities = ServerCapabilities {
@@ -57,13 +58,12 @@ pub fn run_lsp(open_viewer: bool) -> Result<(), LspError> {
 
     let mut documents = TextDocuments::new();
 
-    let mut viewer = if open_viewer {
-        let viewer = Viewer::new();
+    let mut viewer = Viewer::new(lsp_args.graph_port);
+    if lsp_args.open_graph {
         let _ = viewer.open();
-        Some(viewer)
     } else {
-        None
-    };
+        viewer.start();
+    }
 
     for msg in &connection.receiver {
         match handle_message(msg, &mut documents, &connection, &mut viewer) {
@@ -87,7 +87,7 @@ fn handle_message(
     msg: Message,
     documents: &mut TextDocuments,
     connection: &Connection,
-    viewer: &mut Option<Viewer>,
+    viewer: &mut Viewer,
 ) -> Result<bool, LspError> {
     match msg {
         Message::Request(request) => {
@@ -104,15 +104,16 @@ fn handle_message(
                     .unwrap();
                 match params.command.as_str().strip_prefix(env!("CARGO_BIN_NAME")) {
                     Some(cmd @ (".start_graph_view" | ".open_graph_view")) => {
-                        let viewer = viewer.get_or_insert_with(Viewer::new);
                         if cmd == ".open_graph_view" {
                             let _ = viewer.open();
+                        } else {
+                            viewer.start();
                         }
                         let notification = Notification::new(
                             ShowMessage::METHOD.to_owned(),
                             ShowMessageParams {
                                 typ: MessageType::INFO,
-                                message: viewer.url.clone(),
+                                message: viewer.url().unwrap(),
                             },
                         );
                         let _ = connection.sender.send(Message::Notification(notification));
@@ -208,7 +209,7 @@ fn run_analysis_routines(
     uri: Uri,
     change_range: Option<Range>,
     connection: &Connection,
-    viewer: &mut Option<Viewer>,
+    viewer: &mut Viewer,
 ) -> Result<(), LspError> {
     let mk_diag = |span: &uiua::CodeSpan, msg: String, severity| Diagnostic {
         range: Range {
@@ -247,9 +248,7 @@ fn run_analysis_routines(
         }
         Err(_) => None,
     } {
-        if let Some(viewer) = viewer
-            && let Some(dot) = make_graph_view(&uir, change_range)
-        {
+        if let Some(dot) = make_graph_view(&uir, change_range) {
             let _ = viewer.update_text(dot);
         }
 

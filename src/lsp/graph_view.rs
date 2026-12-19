@@ -15,12 +15,36 @@ use tokio::{
 };
 
 pub struct Viewer {
+    server: Option<ViewServer>,
+    port: Option<u16>,
+}
+impl Viewer {
+    pub fn new(port: Option<u16>) -> Self {
+        Self { server: None, port }
+    }
+    pub fn start(&mut self) {
+        self.server
+            .get_or_insert_with(|| ViewServer::new(self.port));
+    }
+    pub fn open(&mut self) -> std::io::Result<()> {
+        self.start();
+        self.server.as_ref().unwrap().open()
+    }
+    pub fn url(&self) -> Option<String> {
+        self.server.as_ref().map(|x| x.url.clone())
+    }
+    pub fn update_text(&self, text: String) -> Result<(), watch::error::SendError<Option<String>>> {
+        self.server.as_ref().map_or(Ok(()), |x| x.update_text(text))
+    }
+}
+
+pub struct ViewServer {
     pub url: String,
     text: watch::Sender<Option<String>>,
     kill: Option<oneshot::Sender<()>>,
 }
-impl Viewer {
-    pub fn new() -> Self {
+impl ViewServer {
+    pub fn new(port: Option<u16>) -> Self {
         let (text_tx, text_rx) = watch::channel(None);
         let (kill_tx, kill_rx) = oneshot::channel::<()>();
         let (port_tx, port_rx) = oneshot::channel::<u16>();
@@ -34,7 +58,10 @@ impl Viewer {
                     .route("/d3.js", get(d3_js))
                     .route("/graphviz.js", get(wasm_gv_js))
                     .with_state(text_rx);
-                let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+                let listener =
+                    tokio::net::TcpListener::bind(format!("0.0.0.0:{}", port.unwrap_or(0)))
+                        .await
+                        .unwrap();
                 port_tx.send(listener.local_addr().unwrap().port()).unwrap();
                 axum::serve(listener, app)
                     .with_graceful_shutdown(async move {
@@ -60,7 +87,7 @@ impl Viewer {
         open::that(&self.url)
     }
 }
-impl Drop for Viewer {
+impl Drop for ViewServer {
     fn drop(&mut self) {
         let _ = self.kill.take().map(|x| x.send(()));
     }

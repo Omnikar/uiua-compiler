@@ -46,6 +46,8 @@ struct CompileArgs {
 struct LspArgs {
     #[arg(long, help = "Open graph viewer on LSP startup")]
     open_graph: bool,
+    #[arg(long, help = "Set the port at which the graph viewer listens")]
+    graph_port: Option<u16>,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,7 +254,7 @@ fn run() -> Result<(), ProgramError> {
         Args::Compile(compile_args) => run_compiler(compile_args),
         Args::Lsp(lsp_args) => cfg_select! {
             feature = "lsp" => {
-                lsp::run_lsp(lsp_args.open_graph).map_err(ProgramError::from)
+                lsp::run_lsp(lsp_args).map_err(ProgramError::from)
             }
             _ => {
                 Err(ProgramError::Other("This version of the compiler was built with the `lsp` feature disabled".to_owned()))
