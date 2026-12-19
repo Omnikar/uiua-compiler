@@ -598,6 +598,8 @@ fn pervasive_monadic_new_alloc(
             let parent_block = ctx.block;
             let mut block = Block::new().build();
 
+            let input_expr = mk_var("input", in_entry.typ.clone(), Some(input_expr), &mut block);
+
             let rank = in_array_info
                 .sym_shape()
                 .expect("Unranked array reached codegen")
@@ -616,7 +618,7 @@ fn pervasive_monadic_new_alloc(
                     Expr::new_sizeof(in_inner_entry.typ),
                     BinOp::Add,
                     Expr::new_binary(
-                        Expr::new_sizeof(in_elem_entry.typ),
+                        Expr::new_sizeof(in_elem_entry.typ.clone()),
                         BinOp::Mul,
                         len_expr.clone(),
                     ),
@@ -640,12 +642,17 @@ fn pervasive_monadic_new_alloc(
             let i_expr = Expr::new_ident_with_str("i");
 
             let mut for_block = Block::new().build();
-            let elem_in_expr = Expr::new_arr_index(
-                Expr::new_ptr_mem_access_with_str(
-                    Expr::new_mem_access_with_str(input_expr.clone(), "ptr"),
-                    "data",
-                ),
-                i_expr.clone(),
+            let elem_in_expr = mk_var(
+                "elem_in",
+                in_elem_entry.typ,
+                Some(Expr::new_arr_index(
+                    Expr::new_ptr_mem_access_with_str(
+                        Expr::new_mem_access_with_str(input_expr.clone(), "ptr"),
+                        "data",
+                    ),
+                    i_expr.clone(),
+                )),
+                &mut for_block,
             );
             let sub_ctx = CompileContext {
                 block: &mut for_block,
