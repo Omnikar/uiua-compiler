@@ -39,14 +39,41 @@ uiua = {
 libffi-sys = { version = "3.3.3", features = ["system"] }
 
 # LSP
+axum = { version = "0.8.9", features = ["ws"], optional = true }
 lsp-server = { version = "0.10.0", optional = true }
+lsp-textdocument = { version = "0.5.0", optional = true }
 lsp-types = { version = "0.97.0", optional = true }
+open = { version = "5.4.5", optional = true }
 serde_json = { version = "1", optional = true }
 strip-ansi-escapes = { version = "0.2.1", optional = true }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"], optional = true }
+
+[build-dependencies]
+anyhow = { version = "1", optional = true }
+base64 = { version = "0.23.1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+sha2 = { version = "0.11.3", optional = true }
+toml = { version = "1", optional = true }
+ureq = { version = "3", optional = true }
 
 [features]
 default = ["lsp"]
-lsp = ["dep:lsp-server", "dep:lsp-types", "dep:serde_json", "dep:strip-ansi-escapes"]
+lsp = [
+  "dep:anyhow",
+  "dep:axum",
+  "dep:base64",
+  "dep:lsp-server",
+  "dep:lsp-textdocument",
+  "dep:lsp-types",
+  "dep:open",
+  "dep:serde",
+  "dep:serde_json",
+  "dep:sha2",
+  "dep:strip-ansi-escapes",
+  "dep:tokio",
+  "dep:toml",
+  "dep:ureq",
+]
 
 [lints.clippy]
 mod_module_files = "deny"
