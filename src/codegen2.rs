@@ -772,15 +772,16 @@ fn pervasive_monadic_new_alloc(
             let in_inner_entry = ctx.type_cache.get(&in_entry.inners[0]);
             let in_elem_entry = ctx.type_cache.get(&in_inner_entry.inners[0]);
             let out_inner_entry = ctx.type_cache.get(&out_entry.inners[0]);
+            let out_elem_entry = ctx.type_cache.get(&out_inner_entry.inners[0]);
 
             let new_ptr_expr = mk_var(
                 "new_ptr",
-                Type::ptr(out_inner_entry.typ),
+                Type::ptr(out_inner_entry.typ.clone()),
                 Some(mk_malloc(Expr::new_binary(
-                    Expr::new_sizeof(in_inner_entry.typ),
+                    Expr::new_sizeof(out_inner_entry.typ),
                     BinOp::Add,
                     Expr::new_binary(
-                        Expr::new_sizeof(in_elem_entry.typ.clone()),
+                        Expr::new_sizeof(out_elem_entry.typ),
                         BinOp::Mul,
                         len_expr.clone(),
                     ),
