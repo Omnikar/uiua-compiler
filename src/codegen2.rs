@@ -16,10 +16,12 @@ struct CompileContext<'a> {
     block: &'a mut Block,
     scope: &'a mut Scope,
     type_cache: &'a mut TypeCache,
+    binding_cache: &'a mut BindingCache,
 }
 
 pub fn test2(tir: &Tir) -> Scope {
     let mut type_cache = TypeCache::new();
+    let mut binding_cache = BindingCache::new();
 
     let mut scope = Scope::new()
         .global_statements(
@@ -42,6 +44,11 @@ pub fn test2(tir: &Tir) -> Scope {
                 .build(),
         )))
         .build();
+
+    for (i, binding) in tir.bindings.iter().enumerate() {
+        let name = translate_binding(binding, &mut scope, &mut type_cache, &mut binding_cache);
+        binding_cache.insert(i, name);
+    }
 
     let mut main_block = Block::new().build();
 
@@ -68,6 +75,7 @@ pub fn test2(tir: &Tir) -> Scope {
             block: &mut sub_block,
             scope: &mut scope,
             type_cache: &mut type_cache,
+            binding_cache: &mut binding_cache,
         },
     );
     main_block.stmts.push(Statement::Block(sub_block));
@@ -440,6 +448,8 @@ impl TypeCache {
     }
 }
 
+type BindingCache = HashMap<usize, String>;
+
 fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) -> Expr {
     let typ = type_cache.mk(value, scope);
 
@@ -543,6 +553,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                 let dep_idx = dep_edge.weight().0;
                 let in_info = &tir_func.node_metas[&dep_edge.target()][0];
                 let out_info = &tir_func.node_metas[&node_idx][0];
+                let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
                 match prim {
                     Prim::Prim(uiua::Primitive::Neg) => {
                         pervasive_monadic_new_alloc(
@@ -553,6 +564,15 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                             out_info,
                             ctx,
                         );
+
+                        if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
+                            ctx.block
+                                .stmts
+                                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                                    destr,
+                                    vec![in_expr],
+                                )));
+                        }
                     }
                     Prim::Prim(uiua::Primitive::Sqrt) => {
                         pervasive_monadic_new_alloc(
@@ -563,6 +583,15 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                             out_info,
                             ctx,
                         );
+
+                        if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
+                            ctx.block
+                                .stmts
+                                .push(Statement::Expr(Expr::new_fn_call_with_name(
+                                    destr,
+                                    vec![in_expr],
+                                )));
+                        }
                     }
                     _ => todo!(),
                 }
@@ -600,12 +629,106 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) {
                 _ => todo!(),
             },
             Node::ModPrim(..) => todo!(),
-            Node::Call(_) => todo!(),
+            Node::Call(binding_idx) => {
+                let func_name = ctx.binding_cache[binding_idx].clone();
+                let mut params = tir_func
+                    .graph
+                    .edges(node_idx)
+                    .sorted_by_key(|e| e.weight().1)
+                    .map(|e| format!("val{}_{}", e.target().index(), e.weight().0))
+                    .map(Expr::new_ident)
+                    .collect_vec();
+                params.extend(
+                    tir_func
+                        .meta
+                        .outputs
+                        .iter()
+                        .enumerate()
+                        .map(|(out_i, out_info)| {
+                            let typ = ctx.type_cache.mk(out_info, ctx.scope).typ;
+                            let var = mk_var(
+                                format!("val{}_{out_i}", node_idx.index()),
+                                typ,
+                                None,
+                                ctx.block,
+                            );
+                            Expr::new_unary(var, UnaryOp::AddrOf)
+                        }),
+                );
+                ctx.block
+                    .stmts
+                    .push(Statement::Expr(Expr::new_fn_call_with_name(
+                        func_name, params,
+                    )));
+            }
         }
     }
 }
 
-fn name_mangle(binding: &tir::Binding, type_cache: &mut TypeCache, scope: &mut Scope) -> String {
+fn translate_binding(
+    binding: &tir::Binding,
+    scope: &mut Scope,
+    type_cache: &mut TypeCache,
+    binding_cache: &mut BindingCache,
+) -> String {
+    let mut block = Block::new().build();
+
+    let return_type = Type::ptr(Type::raw("struct uiua_exception"));
+
+    // TODO: Actually do stuff with this
+    let return_status_expr = mk_var(
+        "return_status",
+        return_type.clone(),
+        Some(Expr::new_null()),
+        &mut block,
+    );
+
+    translate_function(
+        &binding.func,
+        &mut CompileContext {
+            block: &mut block,
+            scope,
+            type_cache,
+            binding_cache,
+        },
+    );
+
+    block
+        .stmts
+        .push(Statement::Return(Some(return_status_expr)));
+
+    let mangled_name = name_mangle(binding, scope, type_cache);
+
+    let mut params = binding
+        .func
+        .meta
+        .inputs
+        .iter()
+        .map(|input_info| type_cache.mk(input_info, scope).typ)
+        .enumerate()
+        .map(|(i, typ)| ParameterBuilder::new(format!("val0_{i}"), typ).build())
+        .collect_vec();
+    params.extend(
+        binding
+            .func
+            .meta
+            .outputs
+            .iter()
+            .map(|output_info| Type::ptr(type_cache.mk(output_info, scope).typ))
+            .enumerate()
+            .map(|(i, typ)| ParameterBuilder::new(format!("out{i}"), typ).build()),
+    );
+    let func = Function::new(mangled_name.clone(), return_type)
+        .params(params)
+        .body(block)
+        .build();
+
+    scope.global_stmts.push(GlobalStatement::Function(func));
+
+    mangled_name
+}
+
+fn name_mangle(binding: &tir::Binding, scope: &mut Scope, type_cache: &mut TypeCache) -> String {
     let base_name = binding
         .func_id
         .to_string()
@@ -723,6 +846,7 @@ fn pervasive_monadic_new_alloc(
                 block: &mut for_block,
                 scope: &mut *ctx.scope,
                 type_cache: &mut *ctx.type_cache,
+                binding_cache: &mut *ctx.binding_cache,
             };
             pervasive_monadic_new_alloc(
                 scalar_func,
