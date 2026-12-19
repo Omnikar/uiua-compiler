@@ -335,6 +335,7 @@ fn display_uir_node(node: &crate::uir::Node) -> String {
                 Some(funcs_str) => format!("{prim}{funcs_str}"),
                 None => format!("{prim}(…)"),
             },
+            // TODO
             P::Impl(impl_prim) => format!("{impl_prim:?}(…)"),
         },
         N::Call(function) => match &function.id {
@@ -342,6 +343,19 @@ fn display_uir_node(node: &crate::uir::Node) -> String {
             uiua::FunctionId::Named(name) => name.to_string(),
             _ => String::new(),
         },
+        N::CoupleN { n, boxed } => format!(
+            "{}{}",
+            if *boxed { '□' } else { '⊟' },
+            uiua::SUBSCRIPT_DIGITS[*n]
+        ),
+        N::FormatString {
+            parts,
+            pattern_match,
+        } => format!(
+            r#"{}$"{}""#,
+            if *pattern_match { "°" } else { "" },
+            parts.join("_")
+        ),
     }
 }
 
