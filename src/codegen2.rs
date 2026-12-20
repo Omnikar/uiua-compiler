@@ -12,6 +12,8 @@ use tamago::{
 
 use crate::tir::{self, Node, Prim, Tir, TirOp, ValueInfo, types};
 
+mod impls;
+
 struct CompileContext<'a> {
     block: &'a mut Block,
     scope: &'a mut Scope,
@@ -550,178 +552,108 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
     EXCEPTION_LABEL_I.set(exception_label_i + 1);
 
     for node_idx in tir_func.graph.node_indices() {
-        let node = &tir_func.graph[node_idx];
-        match node {
-            Node::Input => {}
-            Node::Output => {
-                for dep_edge in tir_func
-                    .graph
-                    .edges(node_idx)
-                    .sorted_by_key(|e| e.weight().1)
-                {
-                    let val_name =
-                        format!("val{}_{}", dep_edge.target().index(), dep_edge.weight().0);
+        if tir_func.graph.neighbors(node_idx).count() == 1
+            && let Some(scalar_func) =
+                impls::pervasive_monadic(node_idx, tir_func, ctx.type_cache, ctx.scope)
+        {
+            let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
+            let dep_node = dep_edge.target().index();
+            let dep_idx = dep_edge.weight().0;
+            let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+            let out_info = &tir_func.node_metas[&node_idx][0];
+            let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
 
-                    if let Some((_, n)) = owned_vals.get_mut(&val_name) {
-                        *n -= 1;
-                        if *n == 0 {
-                            owned_vals.remove(&val_name);
-                        }
-                    }
+            let old_ident = format!("val{dep_node}_{dep_idx}");
+            let new_ident = format!("val{}_0", node_idx.index());
+            pervasive_monadic_new_alloc(
+                scalar_func,
+                new_ident.clone(),
+                Expr::new_ident(old_ident.clone()),
+                in_info,
+                out_info,
+                ctx,
+            );
 
-                    output_exprs.push(Expr::new_ident(val_name));
-                }
-            }
-            Node::Constant(value_info) => {
-                ctx.block.stmts.push(Statement::Variable(
-                    VariableBuilder::new(
-                        format!("val{}_0", node_idx.index()),
-                        ctx.type_cache.mk(value_info, ctx.scope).typ,
-                    )
-                    .value(constant(value_info, ctx.type_cache, ctx.scope))
-                    .build(),
-                ));
-            }
-            Node::FuncPrim(prim) => {
-                let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
-                let dep_node = dep_edge.target().index();
-                let dep_idx = dep_edge.weight().0;
-                let in_info = &tir_func.node_metas[&dep_edge.target()][0];
-                let out_info = &tir_func.node_metas[&node_idx][0];
-                let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
-                match prim {
-                    Prim::Prim(uiua::Primitive::Neg) => {
-                        let old_ident = format!("val{dep_node}_{dep_idx}");
-                        let new_ident = format!("val{}_0", node_idx.index());
-                        pervasive_monadic_new_alloc(
-                            |expr| Expr::new_unary(expr, UnaryOp::Neg),
-                            new_ident.clone(),
-                            Expr::new_ident(old_ident.clone()),
-                            in_info,
-                            out_info,
-                            ctx,
-                        );
-
-                        if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
-                            ctx.block
-                                .stmts
-                                .push(Statement::Expr(Expr::new_fn_call_with_name(
-                                    destr,
-                                    vec![in_expr, Expr::UInt(1)],
-                                )));
-                        }
-
-                        if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
-                            *n -= 1;
-                            if *n == 0 {
-                                owned_vals.remove(&old_ident);
-                            }
-                        }
-                        owned_vals.insert(new_ident, (out_info, 1));
-                    }
-                    Prim::Prim(uiua::Primitive::Sqrt) => {
-                        let old_ident = format!("val{dep_node}_{dep_idx}");
-                        let new_ident = format!("val{}_0", node_idx.index());
-                        pervasive_monadic_new_alloc(
-                            |expr| Expr::new_fn_call_with_name("sqrt".to_owned(), vec![expr]),
-                            new_ident.clone(),
-                            Expr::new_ident(old_ident.clone()),
-                            in_info,
-                            out_info,
-                            ctx,
-                        );
-
-                        if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
-                            ctx.block
-                                .stmts
-                                .push(Statement::Expr(Expr::new_fn_call_with_name(
-                                    destr,
-                                    vec![in_expr, Expr::UInt(1)],
-                                )));
-                        }
-
-                        if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
-                            *n -= 1;
-                            if *n == 0 {
-                                owned_vals.remove(&old_ident);
-                            }
-                        }
-                        owned_vals.insert(new_ident, (out_info, 1));
-                    }
-                    _ => todo!(),
-                }
-            }
-            Node::TirOp(tir_op) => match tir_op {
-                TirOp::CastNum { to, .. } => {
-                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
-                    let dep_node = dep_edge.target().index();
-                    let dep_idx = dep_edge.weight().0;
-                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
-                    let out_info = &tir_func.node_metas[&node_idx][0];
-
-                    let out_entry = ctx.type_cache.mk(&ValueInfo::Scalar(*to), ctx.scope);
-
-                    let old_ident = format!("val{dep_node}_{dep_idx}");
-                    let new_ident = format!("val{}_0", node_idx.index());
-
-                    let in_expr = Expr::new_ident(old_ident.clone());
-
-                    pervasive_monadic_new_alloc(
-                        |expr| Expr::new_cast(out_entry.typ.clone(), expr),
-                        new_ident.clone(),
-                        in_expr.clone(),
-                        in_info,
-                        out_info,
-                        ctx,
-                    );
-
-                    if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
-                        ctx.block
-                            .stmts
-                            .push(Statement::Expr(Expr::new_fn_call_with_name(
-                                destr,
-                                vec![in_expr, Expr::UInt(1)],
-                            )));
-                    }
-
-                    if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
-                        *n -= 1;
-                        if *n == 0 {
-                            owned_vals.remove(&old_ident);
-                        }
-                    }
-                    owned_vals.insert(new_ident, (out_info, 1));
-                }
-                _ => todo!(),
-            },
-            Node::ModPrim(..) => todo!(),
-            Node::Call(binding_idx) => {
-                let func_name = format!("func{binding_idx}");
-                let called_func = &ctx.tir.bindings[*binding_idx].func;
-                let mut params = tir_func
-                    .graph
-                    .edges(node_idx)
-                    .sorted_by_key(|e| e.weight().1)
-                    .map(|e| format!("val{}_{}", e.target().index(), e.weight().0))
-                    .map(Expr::new_ident)
-                    .collect_vec();
-                params.extend(called_func.meta.outputs.iter().enumerate().map(
-                    |(out_i, out_info)| {
-                        let typ = ctx.type_cache.mk(out_info, ctx.scope).typ;
-                        let var = mk_var(
-                            format!("val{}_{out_i}", node_idx.index()),
-                            typ,
-                            None,
-                            ctx.block,
-                        );
-                        Expr::new_unary(var, UnaryOp::AddrOf)
-                    },
-                ));
+            if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
                 ctx.block
                     .stmts
                     .push(Statement::Expr(Expr::new_fn_call_with_name(
-                        func_name, params,
+                        destr,
+                        vec![in_expr, Expr::UInt(1)],
                     )));
+            }
+
+            if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
+                *n -= 1;
+                if *n == 0 {
+                    owned_vals.remove(&old_ident);
+                }
+            }
+            owned_vals.insert(new_ident, (out_info, 1));
+        } else {
+            let node = &tir_func.graph[node_idx];
+            match node {
+                Node::Input => {}
+                Node::Output => {
+                    for dep_edge in tir_func
+                        .graph
+                        .edges(node_idx)
+                        .sorted_by_key(|e| e.weight().1)
+                    {
+                        let val_name =
+                            format!("val{}_{}", dep_edge.target().index(), dep_edge.weight().0);
+
+                        if let Some((_, n)) = owned_vals.get_mut(&val_name) {
+                            *n -= 1;
+                            if *n == 0 {
+                                owned_vals.remove(&val_name);
+                            }
+                        }
+
+                        output_exprs.push(Expr::new_ident(val_name));
+                    }
+                }
+                Node::Constant(value_info) => {
+                    ctx.block.stmts.push(Statement::Variable(
+                        VariableBuilder::new(
+                            format!("val{}_0", node_idx.index()),
+                            ctx.type_cache.mk(value_info, ctx.scope).typ,
+                        )
+                        .value(constant(value_info, ctx.type_cache, ctx.scope))
+                        .build(),
+                    ));
+                }
+                Node::FuncPrim(_) => todo!(),
+                Node::TirOp(_) => todo!(),
+                Node::ModPrim(..) => todo!(),
+                Node::Call(binding_idx) => {
+                    let func_name = format!("func{binding_idx}");
+                    let called_func = &ctx.tir.bindings[*binding_idx].func;
+                    let mut params = tir_func
+                        .graph
+                        .edges(node_idx)
+                        .sorted_by_key(|e| e.weight().1)
+                        .map(|e| format!("val{}_{}", e.target().index(), e.weight().0))
+                        .map(Expr::new_ident)
+                        .collect_vec();
+                    params.extend(called_func.meta.outputs.iter().enumerate().map(
+                        |(out_i, out_info)| {
+                            let typ = ctx.type_cache.mk(out_info, ctx.scope).typ;
+                            let var = mk_var(
+                                format!("val{}_{out_i}", node_idx.index()),
+                                typ,
+                                None,
+                                ctx.block,
+                            );
+                            Expr::new_unary(var, UnaryOp::AddrOf)
+                        },
+                    ));
+                    ctx.block
+                        .stmts
+                        .push(Statement::Expr(Expr::new_fn_call_with_name(
+                            func_name, params,
+                        )));
+                }
             }
         }
 
