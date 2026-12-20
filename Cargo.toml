@@ -28,7 +28,7 @@ serde = "1"
 serde_with = "3"
 
 # Compilation
-inkwell = { version = "0.10.0", features = ["llvm22-1"] }
+# inkwell = { version = "0.10.0", features = ["llvm22-1"] }
 uiua = {
   git = "https://github.com/Omnikar/uiua",
   branch = "ron-compatible",
@@ -36,7 +36,7 @@ uiua = {
   features = ["native_sys"],
 }
 
-libffi-sys = { version = "3.3.3", features = ["system"] }
+# libffi-sys = { version = "3.3.3", features = ["system"] }
 
 # LSP
 axum = { version = "0.8.9", features = ["ws"], optional = true }
