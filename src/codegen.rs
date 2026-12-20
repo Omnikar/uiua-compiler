@@ -1,4 +1,5 @@
 #![expect(clippy::too_many_lines, reason = "Codegen is very verbose")]
+#![expect(clippy::similar_names)]
 
 use itertools::Itertools;
 use petgraph::visit::EdgeRef;
@@ -562,14 +563,15 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let dep_idx = dep_edge.weight().0;
             let in_info = &tir_func.node_metas[&dep_edge.target()][0];
             let out_info = &tir_func.node_metas[&node_idx][0];
-            let in_expr = Expr::new_ident(format!("val{dep_node}_{dep_idx}"));
 
             let old_ident = format!("val{dep_node}_{dep_idx}");
+            let in_expr = Expr::new_ident_with_str(&old_ident);
             let new_ident = format!("val{}_0", node_idx.index());
+
             pervasive_monadic_new_alloc(
                 scalar_func,
                 new_ident.clone(),
-                Expr::new_ident(old_ident.clone()),
+                in_expr.clone(),
                 in_info,
                 out_info,
                 ctx,
@@ -623,6 +625,140 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         .value(constant(value_info, ctx.type_cache, ctx.scope))
                         .build(),
                     ));
+                }
+                Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Range)) => {
+                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
+                    let dep_node = dep_edge.target().index();
+                    let dep_idx = dep_edge.weight().0;
+                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+                    let out_info = &tir_func.node_metas[&node_idx][0];
+                    let in_entry = ctx.type_cache.mk(in_info, ctx.scope);
+                    let out_entry = ctx.type_cache.mk(out_info, ctx.scope);
+
+                    let old_ident = format!("val{dep_node}_{dep_idx}");
+                    let in_expr = Expr::new_ident(old_ident);
+                    let new_ident = format!("val{}_0", node_idx.index());
+
+                    match in_info {
+                        ValueInfo::Scalar(scalar_info) => match scalar_info {
+                            types::ScalarInfo::Bool(_) => todo!(),
+                            types::ScalarInfo::Int(_, _) => {
+                                let int = in_entry.typ;
+                                let mut block = Block::new().build();
+                                let mag_expr = mk_var(
+                                    "mag",
+                                    int.clone(),
+                                    Some(Expr::new_cast(
+                                        Type::base(BaseType::Size),
+                                        Expr::new_fn_call_with_name(
+                                            "imaxabs".to_owned(),
+                                            vec![in_expr.clone()],
+                                        ),
+                                    )),
+                                    &mut block,
+                                );
+                                let neg_expr = mk_var(
+                                    "neg",
+                                    Type::base(BaseType::Bool),
+                                    Some(Expr::new_binary(in_expr, BinOp::LT, Expr::Int(0))),
+                                    &mut block,
+                                );
+                                let inner_type = ctx.type_cache.get(&out_entry.inners[0]).typ;
+                                let ptr_expr = mk_var(
+                                    "ptr",
+                                    Type::ptr(inner_type.clone()),
+                                    Some(mk_malloc(Expr::new_binary(
+                                        Expr::new_sizeof(inner_type),
+                                        BinOp::Add,
+                                        Expr::new_binary(
+                                            Expr::new_sizeof(int.clone()),
+                                            BinOp::Mul,
+                                            mag_expr.clone(),
+                                        ),
+                                    ))),
+                                    &mut block,
+                                );
+                                let i_expr = Expr::new_ident_with_str("i");
+                                block.stmts.push(Statement::For(
+                                    ForBuilder::new()
+                                        .init_decl(
+                                            VariableBuilder::new_with_str(
+                                                "i",
+                                                Type::base(BaseType::Size),
+                                            )
+                                            .value(Expr::Int(0))
+                                            .build(),
+                                        )
+                                        .cond(Expr::new_binary(
+                                            i_expr.clone(),
+                                            BinOp::LT,
+                                            mag_expr.clone(),
+                                        ))
+                                        .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
+                                        .body({
+                                            let lhs_expr = Expr::new_arr_index(
+                                                Expr::new_ptr_mem_access_with_str(
+                                                    ptr_expr.clone(),
+                                                    "data",
+                                                ),
+                                                i_expr.clone(),
+                                            );
+                                            let i_cast_expr = Expr::new_cast(int, i_expr);
+                                            let assign_stmt = Statement::If(
+                                                IfBuilder::new(neg_expr)
+                                                    .then(
+                                                        Block::new()
+                                                            .statement(Statement::Expr(
+                                                                Expr::new_assign(
+                                                                    lhs_expr.clone(),
+                                                                    AssignOp::Assign,
+                                                                    Expr::new_binary(
+                                                                        Expr::Int(-1),
+                                                                        BinOp::Sub,
+                                                                        i_cast_expr.clone(),
+                                                                    ),
+                                                                ),
+                                                            ))
+                                                            .build(),
+                                                    )
+                                                    .other(
+                                                        Block::new()
+                                                            .statement(Statement::Expr(
+                                                                Expr::new_assign(
+                                                                    lhs_expr,
+                                                                    AssignOp::Assign,
+                                                                    i_cast_expr,
+                                                                ),
+                                                            ))
+                                                            .build(),
+                                                    )
+                                                    .build(),
+                                            );
+                                            Block::new().statement(assign_stmt).build()
+                                        })
+                                        .build(),
+                                ));
+                                let var_expr = mk_var(new_ident, out_entry.typ, None, ctx.block);
+                                block.stmts.push(Statement::Expr(Expr::new_assign(
+                                    Expr::new_mem_access_with_str(var_expr.clone(), "ptr"),
+                                    AssignOp::Assign,
+                                    ptr_expr,
+                                )));
+                                block.stmts.push(Statement::Expr(Expr::new_assign(
+                                    Expr::new_arr_index(
+                                        Expr::new_mem_access_with_str(var_expr.clone(), "dims"),
+                                        Expr::UInt(0),
+                                    ),
+                                    AssignOp::Assign,
+                                    mag_expr,
+                                )));
+                                ctx.block.stmts.push(Statement::Block(block));
+                            }
+                            _ => unreachable!(),
+                        },
+                        ValueInfo::Array(_) => todo!(),
+                        _ => unreachable!(),
+                    }
                 }
                 Node::FuncPrim(_) => todo!(),
                 Node::TirOp(_) => todo!(),
