@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdbool.h>
 
 struct uiua_exception {
     enum {
@@ -20,6 +21,11 @@ struct uiua_exception {
 };
 
 size_t elem_count(const size_t dims[], const size_t rank);
+void print_arr_bool(
+  const bool data[],
+  const size_t dims[],
+  const size_t rank
+);
 void print_arr_i64(
   const int64_t data[],
   const size_t dims[],

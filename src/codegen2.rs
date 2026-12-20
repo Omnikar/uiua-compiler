@@ -75,9 +75,8 @@ pub fn test2(tir: &Tir) -> Scope {
     for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs).rev() {
         if let ValueInfo::Array(array_info) = out_info
             && let Some(print_fn) = match array_info.element_type() {
-                ValueInfo::Scalar(types::ScalarInfo::Bool(_) | types::ScalarInfo::Int(..)) => {
-                    Some("print_arr_i64")
-                }
+                ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
+                ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_i64"),
                 ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_f64"),
                 _ => None,
             }
