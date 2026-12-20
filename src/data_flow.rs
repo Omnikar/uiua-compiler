@@ -118,6 +118,11 @@ fn simulate_data_flow(uiua_node: &uiua::Node) -> Result<Function, Error> {
     let mut node_metas = HashMap::new();
     process_node(uiua_node, &mut func_graph, &mut node_metas)?;
     let output_idx = func_graph.graph.add_node(Node::Output);
+    for (in_i, (node_idx, out_i)) in func_graph.stack.into_iter().rev().enumerate() {
+        func_graph
+            .graph
+            .add_edge(output_idx, node_idx, (out_i, in_i));
+    }
     let n_ins = func_graph
         .graph
         .edges_directed(func_graph.input_idx, petgraph::Direction::Incoming)
@@ -126,11 +131,6 @@ fn simulate_data_flow(uiua_node: &uiua::Node) -> Result<Function, Error> {
         .map_or(0, |x| x + 1);
     node_metas.insert(func_graph.input_idx, n_ins);
     node_metas.insert(output_idx, 0);
-    for (in_i, (node_idx, out_i)) in func_graph.stack.into_iter().rev().enumerate() {
-        func_graph
-            .graph
-            .add_edge(output_idx, node_idx, (out_i, in_i));
-    }
     Ok(Function {
         meta: (),
         graph: func_graph.graph,
