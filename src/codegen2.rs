@@ -10,7 +10,7 @@ use tamago::{
     Statement, Struct, Type, TypeBuilder, UnaryOp, VariableBuilder,
 };
 
-use crate::tir::{self, Node, Prim, Tir, TirOp, ValueInfo, types};
+use crate::tir::{self, Node, Tir, ValueInfo, types};
 
 mod impls;
 
@@ -45,6 +45,7 @@ pub fn test2(tir: &Tir) -> Scope {
                 "stdio.h",
                 "string.h",
                 "math.h",
+                "inttypes.h",
             ]
             .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
             .to_vec(),
@@ -552,6 +553,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
 
     for node_idx in tir_func.graph.node_indices() {
         if tir_func.graph.neighbors(node_idx).count() == 1
+            && tir_func.node_metas[&node_idx].len() == 1
             && let Some(scalar_func) =
                 impls::pervasive_monadic(node_idx, tir_func, ctx.type_cache, ctx.scope)
         {
