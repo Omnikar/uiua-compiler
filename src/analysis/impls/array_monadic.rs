@@ -83,7 +83,7 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
             },
             S::Int(val, false) => match val {
                 Some(val) if let Ok(val_usize) = usize::try_from(*val) => A::Known {
-                    element_type: V::Scalar(S::Bool(Some(false))),
+                    element_type: V::Scalar(S::Int(None, false)),
                     value: types::ArrayValue {
                         shape: vec![val_usize],
                         data: match val {
@@ -100,7 +100,7 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                     },
                 },
                 _ => A::Ranked {
-                    element_type: V::Scalar(S::Bool(Some(false))),
+                    element_type: V::Scalar(S::Int(None, false)),
                     shape: vec![Expr::new_var()],
                 },
             },
