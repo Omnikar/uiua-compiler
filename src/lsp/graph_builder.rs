@@ -178,9 +178,7 @@ impl Edge {
     }
 }
 
-fn gcd(a: usize, b: usize) -> usize {
-    let mut a = a;
-    let mut b = b;
+fn gcd(mut a: usize, mut b: usize) -> usize {
     while b != 0 {
         (a, b) = (b, a % b);
     }
