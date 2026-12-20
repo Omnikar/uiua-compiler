@@ -31,7 +31,7 @@ impl CompileContext<'_> {
     }
 }
 
-pub fn test2(tir: &Tir) -> Scope {
+pub fn tir_to_c(tir: &Tir) -> Scope {
     let mut type_cache = TypeCache::new();
 
     let mut scope = Scope::new()

@@ -14,7 +14,7 @@ mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
 // mod codegen;
-mod codegen2;
+mod codegen;
 mod invoke_c_compiler;
 
 #[cfg(feature = "lsp")]
@@ -181,7 +181,7 @@ impl LoweringState {
                 Self::Dot(result)
             }
             (Ls::Uir(uir), Ef::Tir) => Ls::Tir(Box::new(analysis::construct_tir(uir)?)),
-            (Ls::Tir(tir), Ef::C) => Ls::C(codegen2::test2(tir)),
+            (Ls::Tir(tir), Ef::C) => Ls::C(codegen::tir_to_c(tir)),
             (Ls::Ua(_) | Ls::UaStr(_), ef) => self.convert_to(Ef::Uasm)?.convert_to(ef)?,
             (Ls::Uasm(_), ef) => self.convert_to(Ef::Uir)?.convert_to(ef)?,
             (Ls::Uir(_), ef) => self.convert_to(Ef::Tir)?.convert_to(ef)?,
