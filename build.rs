@@ -15,7 +15,7 @@ mod fetch_externals {
     use std::env;
     use std::path::PathBuf;
 
-    const DEPS_FILE: &str = "src/lsp/external-js-deps.toml";
+    const DEPS_FILE: &str = "src/lsp/external-deps.toml";
 
     #[derive(serde::Deserialize)]
     struct Resource {
@@ -32,15 +32,15 @@ mod fetch_externals {
 
     pub fn fetch_externals() -> Result<()> {
         let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-        let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("js");
+        let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("external-deps");
         println!("cargo::rerun-if-changed={DEPS_FILE}",);
 
         std::fs::create_dir_all(&out_dir).context("Failed to create output directory")?;
 
         let externals_str = std::fs::read_to_string(manifest_dir.join(DEPS_FILE))
-            .with_context(|| format!("Missing external JS dependencies file at {DEPS_FILE}"))?;
+            .with_context(|| format!("Missing external dependencies file at {DEPS_FILE}"))?;
         let externals: Externals = toml::from_str(&externals_str)
-            .context("Could not deserialize external JS dependencies file")?;
+            .context("Could not deserialize external dependencies file")?;
         let externals_to_fetch = externals
             .resources
             .into_iter()
@@ -56,13 +56,13 @@ mod fetch_externals {
                 .call()
                 .context("Building with LSP features requires downloading external dependencies. Verify that you have an internet connection or build with the `lsp` feature disabled.")?
                 .into_body()
-                .read_to_string()
+                .read_to_vec()
                 .context("Failed to read external resource")
             )
             .collect::<Result<Vec<_>>>()?;
 
         for (response, resource) in responses.iter().zip(externals_to_fetch.iter()) {
-            let response_checksum = STANDARD.encode(Sha256::digest(response.as_bytes()));
+            let response_checksum = STANDARD.encode(Sha256::digest(response));
             if response_checksum != resource.checksum {
                 bail!(
                     "Resource checksum for {:?} did not match.\nExpected:\t{}\nFound:\t{}",

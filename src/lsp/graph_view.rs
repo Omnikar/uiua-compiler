@@ -57,6 +57,7 @@ impl ViewServer {
                     .route("/d3-graphviz.js", get(d3_gv_js))
                     .route("/d3.js", get(d3_js))
                     .route("/graphviz.js", get(wasm_gv_js))
+                    .route("/Uiua386.ttf", get(uiua_386_ttf))
                     .with_state(text_rx);
                 let listener =
                     tokio::net::TcpListener::bind(format!("0.0.0.0:{}", port.unwrap_or(0)))
@@ -123,16 +124,20 @@ async fn handshake() -> impl IntoResponse {
 }
 
 async fn d3_js() -> impl IntoResponse {
-    let code = include_str!(concat!(env!("OUT_DIR"), "/js/d3.js"));
+    let code = include_str!(concat!(env!("OUT_DIR"), "/external-deps/d3.js"));
     ([(header::CONTENT_TYPE, "application/javascript")], code)
 }
 async fn wasm_gv_js() -> impl IntoResponse {
-    let code = include_str!(concat!(env!("OUT_DIR"), "/js/graphviz.js"));
+    let code = include_str!(concat!(env!("OUT_DIR"), "/external-deps/graphviz.js"));
     ([(header::CONTENT_TYPE, "application/javascript")], code)
 }
 async fn d3_gv_js() -> impl IntoResponse {
-    let code = include_str!(concat!(env!("OUT_DIR"), "/js/d3-graphviz.js"));
+    let code = include_str!(concat!(env!("OUT_DIR"), "/external-deps/d3-graphviz.js"));
     ([(header::CONTENT_TYPE, "application/javascript")], code)
+}
+async fn uiua_386_ttf() -> impl IntoResponse {
+    let code = include_bytes!(concat!(env!("OUT_DIR"), "/external-deps/Uiua386.ttf"));
+    ([(header::CONTENT_TYPE, "font/ttf")], code)
 }
 
 const NO_CONTENT: &str = r#"<text><text x="20" y="40">No information to display.</text></text>"#;

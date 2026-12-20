@@ -12,3 +12,8 @@ checksum = "nB7NFGyn8v9XyEnO5DmPWM7np6jH15wkuBe7r03U4Fw="
 url = "https://cdn.jsdelivr.net/npm/@hpcc-js/wasm-graphviz@1.32.1/dist/index.js"
 destination = "graphviz.js"
 checksum = "itjuEqLlaBU+SaAwRp8Vf5pfiM9W7im+P+auJGvVI/w="
+
+[[resource]]
+url = "https://github.com/uiua-lang/uiua/raw/ffcffb85dfe5b5fdab08bb46ae46e11a5fea08dc/src/assets/Uiua386.ttf"
+destination = "Uiua386.ttf"
+checksum = "/HC+ED0+nG+0vZwdJfgPdG9Uiby/odC1Xz6wXSD/2Ks="
