@@ -72,7 +72,7 @@ pub fn test2(tir: &Tir) -> Scope {
             tir,
         },
     );
-    for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs) {
+    for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs).rev() {
         if let ValueInfo::Array(array_info) = out_info
             && let Some(print_fn) = match array_info.element_type() {
                 ValueInfo::Scalar(types::ScalarInfo::Bool(_) | types::ScalarInfo::Int(..)) => {
