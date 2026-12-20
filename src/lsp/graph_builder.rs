@@ -64,8 +64,8 @@ impl Graph {
 digraph structs {{
     rankdir=BT;
     bgcolor="#19232d";
-    node [shape=plaintext, fontname="Uiua386", fontcolor=white, color=white];
-    edge [color=white];
+    node [shape=plaintext, fontname="Uiua386", fontcolor="#d1daec", color="#d1daec"];
+    edge [color="#d1daec"];
     {inner}
 }}
 "##
