@@ -3,7 +3,8 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = { self, nixpkgs }:
+  outputs =
+    { self, nixpkgs }:
     let
       systems = [
         "x86_64-linux"
@@ -15,17 +16,18 @@
       forAllSystems = nixpkgs.lib.genAttrs systems;
     in
     {
-      packages = forAllSystems (system:
+      packages = forAllSystems (
+        system:
         let
           pkgs = import nixpkgs { inherit system; };
 
           externalResources = (fromTOML (builtins.readFile ./src/lsp/external-deps.toml)).resource;
-          externalDeps = pkgs.runCommand "uiuac-external-deps" {} (
+          externalDeps = pkgs.runCommand "uiuac-external-deps" { } (
             ''
               mkdir -p "$out"
             ''
-            +
-            pkgs.lib.concatMapStrings (resource:
+            + pkgs.lib.concatMapStrings (
+              resource:
               let
                 asset = pkgs.fetchurl {
                   inherit (resource) url;
@@ -41,8 +43,7 @@
         {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "uiua-compiler";
-            version = (fromTOML
-              (builtins.readFile ./Cargo.toml)).package.version;
+            version = (fromTOML (builtins.readFile ./Cargo.toml)).package.version;
 
             src = self;
 
@@ -66,9 +67,11 @@
             # Preserve the user's PATH preference.
             postInstall = ''
               wrapProgram $out/bin/uiuac \
-                --suffix PATH : ${pkgs.lib.makeBinPath [
-                  pkgs.stdenv.cc
-                ]}
+                --suffix PATH : ${
+                  pkgs.lib.makeBinPath [
+                    pkgs.stdenv.cc
+                  ]
+                }
             '';
 
             meta = {
@@ -76,9 +79,11 @@
               mainProgram = "uiuac";
             };
           };
-        });
+        }
+      );
 
-      devShells = forAllSystems (system:
+      devShells = forAllSystems (
+        system:
         let
           pkgs = import nixpkgs { inherit system; };
         in
@@ -99,10 +104,9 @@
             CC = "${pkgs.clang}/bin/clang";
             RUST_BACKTRACE = "1";
           };
-        });
-
-      formatter = forAllSystems (system:
-        (import nixpkgs { inherit system; }).nixfmt-rfc-style
+        }
       );
+
+      formatter = forAllSystems (system: (import nixpkgs { inherit system; }).nixfmt);
     };
 }
