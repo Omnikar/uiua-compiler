@@ -131,7 +131,6 @@ fn simulate_data_flow(uiua_node: &uiua::Node) -> Result<Function, Error> {
             .graph
             .add_edge(output_idx, node_idx, (out_i, in_i));
     }
-    // let node_metas = func_graph.graph.node_indices().map(|k| (k, ())).collect();
     Ok(Function {
         meta: (),
         graph: func_graph.graph,

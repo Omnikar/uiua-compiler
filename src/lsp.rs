@@ -426,12 +426,9 @@ fn make_graph_view(uir: &uir::Uir, change_range: Option<Range>) -> Option<String
 
     let mut graph = Graph::new();
     let mut node_mapping = std::collections::HashMap::new();
-    // let mut outs_counts = std::collections::HashMap::new();
-    // let mut ins_counts = std::collections::HashMap::new();
     for node_idx in func.graph.node_indices() {
         let label = display_uir_node(&func.graph[node_idx]);
         let n_outs = func.node_metas[&node_idx];
-        // outs_counts.insert(node_idx, n_outs);
         let n_ins = func.graph.edges(node_idx).count();
         let new_node_id = graph.add_node(
             label,
@@ -443,7 +440,6 @@ fn make_graph_view(uir: &uir::Uir, change_range: Option<Range>) -> Option<String
             n_outs,
         );
         node_mapping.insert(node_idx, new_node_id);
-        // ins_counts.insert(node_idx, n_ins);
     }
 
     for edge_idx in func.graph.edge_indices() {
