@@ -60,13 +60,15 @@ impl Graph {
             .intersperse("\n".to_owned())
             .collect();
         format!(
-            r#"
+            r##"
 digraph structs {{
     rankdir=BT;
-    node [shape=plaintext, fontname="Uiua386"]
+    bgcolor="#19232d";
+    node [shape=plaintext, fontname="Uiua386", fontcolor=white, color=white];
+    edge [color=white];
     {inner}
 }}
-"#
+"##
         )
     }
 }
