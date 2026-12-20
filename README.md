@@ -17,4 +17,4 @@ The language server can be run with
 ```
 uiuac lsp
 ```
-The graph view can be opened via the `open-graph-view` workspace command, or can be set to open automatically with the `--open-graph` CLI flag.
+The graph view can be opened via the `open_graph_view` workspace command, or can be set to open automatically with the `--open-graph` CLI flag.
