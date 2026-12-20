@@ -25,6 +25,7 @@ impl Graph {
                     side_ports: 0,
                     has_center_connection: false,
                     id: id.clone(),
+                    adicity: 0,
                 },
             );
             id
@@ -43,6 +44,7 @@ impl Graph {
             node.side_ports = node.side_ports.max(offset.unsigned_abs());
             node.has_center_connection |= offset == 0;
         }
+        self.nodes.get_mut(&to).unwrap().adicity += 1;
         self.edges.push(Edge {
             from,
             to,
@@ -65,7 +67,7 @@ digraph structs {{
     rankdir=BT;
     bgcolor="#19232d";
     node [shape=plaintext, fontname="Uiua386", fontcolor="#d1daec", color="#d1daec"];
-    edge [color="#d1daec"];
+    edge [color="#d1daec" arrowsize=0.5];
     {inner}
 }}
 "##
@@ -78,6 +80,7 @@ struct Node {
     side_ports: usize,
     has_center_connection: bool,
     id: Rc<str>,
+    adicity: usize,
 }
 impl Node {
     fn dot_str(&self) -> String {
@@ -94,16 +97,30 @@ impl Node {
         format!(
             r#"
 s{} [label=<
-    <TABLE BORDER="1" CELLBORDER="{}" CELLSPACING="0" CELLPADDING="{}">
+    <TABLE BORDER="0" CELLBORDER="{}" CELLSPACING="0" CELLPADDING="{}">
       <TR>{}</TR>
     </TABLE>>
+    fontcolor="{}"
 ];
 "#,
             self.id,
             u8::from(self.label.is_empty()),
             if self.label.is_empty() { 8 } else { 2 },
-            cells.join("")
+            cells.join(""),
+            self.color()
         )
+    }
+    fn color(&self) -> String {
+        "#".to_owned()
+            + match self.adicity {
+                0 => "ed5e6a",
+                1 => "95d16a",
+                2 => "54b0fc",
+                3 => "8078f1",
+                4 => "f590c8",
+                5 => "f870a0",
+                _ => "ff5080",
+            }
     }
 }
 
