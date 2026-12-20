@@ -44,10 +44,6 @@ impl Graph {
         to_offset: usize,
     ) {
         let (from, to) = (from.into(), to.into());
-        // let to_node = self.nodes.get_mut(&to).unwrap();
-        // to_node.num_ins = to_node.num_ins.max(to_offset + 1);
-        // let from_node = self.nodes.get_mut(&from).unwrap();
-        // from_node.num_outs = from_node.num_outs.max(from_offset + 1);
         self.edges.push(Edge {
             from,
             to,
