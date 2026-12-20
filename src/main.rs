@@ -15,6 +15,7 @@ mod data_flow;
 mod analysis;
 // mod codegen;
 mod codegen2;
+mod invoke_c_compiler;
 
 #[cfg(feature = "lsp")]
 mod lsp;
@@ -40,7 +41,7 @@ struct CompileArgs {
     output: Option<String>,
     // TODO: Eventually change the default to executable
     // TODO: Infer based on output filename extension when not provided
-    #[arg(long, value_enum, default_value_t = EmitFormat::Uir)]
+    #[arg(long, value_enum, default_value_t = EmitFormat::Executable)]
     emit: EmitFormat,
 }
 
@@ -61,7 +62,6 @@ enum EmitFormat {
     Uir,
     Tir,
     C,
-    LlvmIr,
     Executable,
 }
 impl std::fmt::Display for EmitFormat {
@@ -121,7 +121,7 @@ enum LoweringState {
     Uasm(Box<uiua::Assembly>),
     Uir(Box<uir::Uir>),
     Tir(Box<tir::Tir>),
-    C(Box<tamago::Scope>),
+    C(tamago::Scope),
     Dot(String),
 }
 impl LoweringState {
@@ -181,7 +181,7 @@ impl LoweringState {
                 Self::Dot(result)
             }
             (Ls::Uir(uir), Ef::Tir) => Ls::Tir(Box::new(analysis::construct_tir(uir)?)),
-            (Ls::Tir(tir), Ef::C) => Ls::C(Box::new(codegen2::test2(tir))),
+            (Ls::Tir(tir), Ef::C) => Ls::C(codegen2::test2(tir)),
             (Ls::Ua(_) | Ls::UaStr(_), ef) => self.convert_to(Ef::Uasm)?.convert_to(ef)?,
             (Ls::Uasm(_), ef) => self.convert_to(Ef::Uir)?.convert_to(ef)?,
             (Ls::Uir(_), ef) => self.convert_to(Ef::Tir)?.convert_to(ef)?,
@@ -245,18 +245,28 @@ fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
         }
     };
 
-    state = state.convert_to(args.emit)?;
-
-    let mut output: Box<dyn Write> = if let Some(filename) = &args.output {
-        Box::new(std::fs::File::create(filename)?)
-    } else if args.emit == EmitFormat::Executable {
-        let filename = path.file_stem().unwrap();
-        Box::new(std::fs::File::create(filename)?)
+    if let EmitFormat::Executable = args.emit {
+        let LoweringState::C(scope) = state.convert_to(EmitFormat::C)? else {
+            unreachable!()
+        };
+        let output_path = args.output.as_deref().unwrap_or("a.out");
+        let c_text = scope.to_string();
+        invoke_c_compiler::compile_c(&c_text, output_path)?;
+        Ok(())
     } else {
-        Box::new(std::io::stdout())
-    };
+        state = state.convert_to(args.emit)?;
 
-    state.write_output(&mut output)
+        let mut output: Box<dyn Write> = if let Some(filename) = &args.output {
+            Box::new(std::fs::File::create(filename)?)
+        } else if args.emit == EmitFormat::Executable {
+            let filename = path.file_stem().unwrap();
+            Box::new(std::fs::File::create(filename)?)
+        } else {
+            Box::new(std::io::stdout())
+        };
+
+        state.write_output(&mut output)
+    }
 }
 
 fn run() -> Result<(), ProgramError> {

@@ -22,10 +22,12 @@ petgraph = "0.8.3"
 rand = "0.10.2"
 
 # Serialization
+include_dir = { version = "0.7.4", features = ["glob"] }
 regex = "1"
 ron = "0.12.2"
 serde = "1"
 serde_with = "3"
+tempfile = "3"
 
 # Compilation
 # inkwell = { version = "0.10.0", features = ["llvm22-1"] }
