@@ -391,7 +391,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "117725a109d387c937a1533ce01b450cbde6b88abceea8473c4d7a85853cda3c"
 dependencies = [
  "lazy_static",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1486,9 +1486,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.2"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7f5fa3a058cd35567ef9bfa5e75732bee0f9e4c55fa90477bef2dfcdbc4be80"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.3",
@@ -1989,6 +1989,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 
 [[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2228,8 +2237,8 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "uiua"
-version = "0.20.0-dev.1"
-source = "git+https://github.com/Omnikar/uiua?branch=ron-compatible#10dcfc29db134c3e287caa11e8594898b39c27c7"
+version = "0.20.0-dev.3"
+source = "git+https://github.com/Omnikar/uiua?branch=ron-compatible#e47f141d67505765ce260c6bb411df18151fa49d"
 dependencies = [
  "bitflags 2.13.1",
  "bytemuck",
@@ -2246,18 +2255,20 @@ dependencies = [
  "pastey",
  "pathdiff",
  "portable-atomic",
- "rand 0.10.2",
+ "rand 0.10.5",
  "rapidhash",
  "rayon",
  "regex",
  "serde",
  "serde_json",
  "smallvec",
+ "sys-locale",
  "thread_local",
  "threadpool",
  "time",
  "uiua_parser",
  "unicode-segmentation",
+ "ureq",
 ]
 
 [[package]]
@@ -2280,7 +2291,7 @@ dependencies = [
  "lsp-types",
  "open",
  "petgraph",
- "rand 0.10.2",
+ "rand 0.10.5",
  "regex",
  "ron",
  "serde",
@@ -2297,8 +2308,8 @@ dependencies = [
 
 [[package]]
 name = "uiua_parser"
-version = "0.20.0-dev.1"
-source = "git+https://github.com/Omnikar/uiua?branch=ron-compatible#10dcfc29db134c3e287caa11e8594898b39c27c7"
+version = "0.20.0-dev.3"
+source = "git+https://github.com/Omnikar/uiua?branch=ron-compatible#e47f141d67505765ce260c6bb411df18151fa49d"
 dependencies = [
  "bytemuck",
  "colored",
@@ -2523,15 +2534,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]
