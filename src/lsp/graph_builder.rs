@@ -113,8 +113,8 @@ impl Node {
             format!(r"<TR>{}</TR>", cells.join(""))
         } else {
             format!(
-                r#"<TR><TD COLSPAN="{lcm}">{}</TD></TR>"#,
-                self.label.replace('\n', "<BR/>")
+                r#"<TR><TD ALIGN="LEFT" BALIGN="LEFT" COLSPAN="{lcm}">{}</TD></TR>"#,
+                self.label.replace('\n', "<BR/>").replace(' ', "&nbsp;")
             )
         };
         let top_str = format!(
