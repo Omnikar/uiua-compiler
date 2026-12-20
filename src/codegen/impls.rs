@@ -13,9 +13,6 @@ pub fn pervasive_monadic<'a>(
     let node = &tir_func.graph[node_idx];
     let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
     let in_info = &tir_func.node_metas[&dep_edge.target()][dep_edge.weight().0];
-    let out_info = &tir_func.node_metas[&node_idx][0];
-    let in_entry = type_cache.mk(in_info, scope);
-    let out_entry = type_cache.mk(out_info, scope);
     use tir::Node as N;
     use tir::Prim as P;
     use uiua::Primitive as Pr;
