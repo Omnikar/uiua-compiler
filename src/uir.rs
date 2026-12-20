@@ -58,6 +58,14 @@ pub enum Node {
     FuncPrim(Prim),
     ModPrim(Prim, Vec<Function>),
     Call(uiua::Function),
+    CoupleN {
+        n: usize,
+        boxed: bool,
+    },
+    FormatString {
+        parts: Vec<String>,
+        pattern_match: bool,
+    },
 }
 impl crate::generic_ir::FunctionNode for Node {
     fn is_input(&self) -> bool {

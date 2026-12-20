@@ -138,7 +138,7 @@ fn simulate_data_flow(uiua_node: &uiua::Node) -> Result<Function, Error> {
     reason = "This function comprises one giant `match` block for handling stack manipulation"
 )]
 fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Result<(), Error> {
-    let sig = uiua_node.sig().map_err(|e| Error::Other(e.to_string()))?;
+    let mut sig = uiua_node.sig().map_err(|e| Error::Other(e.to_string()))?;
     func_graph.extend_args(sig.args());
 
     // NOTE: Nodes must be added in an order corresponding to the order in which they would execute
@@ -341,6 +341,37 @@ fn process_node(uiua_node: &uiua::Node, func_graph: &mut WorkingFuncGraph) -> Re
                     span,
                 )),
                 UNode::Call(func, span) => Some((Node::Call(func.clone()), span)),
+                UNode::Array {
+                    len,
+                    inner,
+                    boxed,
+                    span,
+                    ..
+                } => {
+                    process_node(inner, func_graph)?;
+                    sig = uiua::Signature::new(*len, 1);
+                    Some((
+                        Node::CoupleN {
+                            n: *len,
+                            boxed: *boxed,
+                        },
+                        span,
+                    ))
+                }
+                UNode::Format(parts, span) => Some((
+                    Node::FormatString {
+                        parts: parts.iter().map(Into::into).collect(),
+                        pattern_match: false,
+                    },
+                    span,
+                )),
+                UNode::MatchFormatPattern(parts, span) => Some((
+                    Node::FormatString {
+                        parts: parts.iter().map(Into::into).collect(),
+                        pattern_match: true,
+                    },
+                    span,
+                )),
                 _ => None,
             }
         } =>

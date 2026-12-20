@@ -2,8 +2,7 @@
 #![expect(
     clippy::items_after_statements,
     clippy::match_wildcard_for_single_variants,
-    clippy::needless_pass_by_value,
-    clippy::mutable_key_type
+    clippy::needless_pass_by_value
 )]
 
 mod generic_ir;
@@ -26,24 +25,31 @@ use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(about = "Uiua native compiler")]
-struct Args {
-    #[arg(
-        help = "Input file path (- for stdin)",
-        required_unless_present = "lsp"
-    )]
-    filepath: Option<String>,
+enum Args {
+    #[command(about = "Run compiler")]
+    Compile(CompileArgs),
+    #[command(about = "Run language server")]
+    Lsp(LspArgs),
+}
+
+#[derive(clap::Args, Debug)]
+struct CompileArgs {
+    #[arg(help = "Input file path (- for stdin)")]
+    filepath: String,
     #[arg(short, help = "Output file path")]
     output: Option<String>,
     // TODO: Eventually change the default to executable
     // TODO: Infer based on output filename extension when not provided
     #[arg(long, value_enum, default_value_t = EmitFormat::Uir)]
     emit: EmitFormat,
-    #[arg(
-        long,
-        help = "Run language server",
-        conflicts_with_all = ["filepath", "output", "emit"]
-    )]
-    lsp: bool,
+}
+
+#[derive(clap::Args, Debug)]
+struct LspArgs {
+    #[arg(long, help = "Open graph viewer on LSP startup")]
+    open_graph: bool,
+    #[arg(long, help = "Set the port at which the graph viewer listens")]
+    graph_port: Option<u16>,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,8 +214,8 @@ impl LoweringState {
     }
 }
 
-fn run_compiler(args: Args) -> Result<(), ProgramError> {
-    let filepath = args.filepath.unwrap();
+fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
+    let filepath = args.filepath;
     let path = PathBuf::from(&filepath);
     let mut state = match path.extension() {
         Some(ext) if ext == "ua" => LoweringState::Ua(path.clone()),
@@ -254,18 +260,16 @@ fn run_compiler(args: Args) -> Result<(), ProgramError> {
 }
 
 fn run() -> Result<(), ProgramError> {
-    let args = Args::try_parse()?;
-    if args.lsp {
-        cfg_select! {
+    match Args::try_parse()? {
+        Args::Compile(compile_args) => run_compiler(compile_args),
+        Args::Lsp(lsp_args) => cfg_select! {
             feature = "lsp" => {
-                lsp::run_lsp().map_err(ProgramError::from)
+                lsp::run_lsp(lsp_args).map_err(ProgramError::from)
             }
             _ => {
                 Err(ProgramError::Other("This version of the compiler was built with the `lsp` feature disabled".to_owned()))
             }
-        }
-    } else {
-        run_compiler(args)
+        },
     }
 }
 
