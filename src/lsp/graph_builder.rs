@@ -188,5 +188,5 @@ fn gcd(a: usize, b: usize) -> usize {
 }
 
 fn lcm(a: usize, b: usize) -> usize {
-    (a * b) / gcd(a, b)
+    a * (b / gcd(a, b))
 }
