@@ -86,7 +86,7 @@ impl Node {
         let mut bottom_cells = Vec::new();
         let ins = self.num_ins.max(1);
         let outs = self.num_outs.max(1);
-        let lcm = Node::lcm(ins, outs);
+        let lcm = lcm(ins, outs);
         let in_span = lcm / ins;
         let out_span = lcm / outs;
         if !self.label.is_empty() {
@@ -161,17 +161,6 @@ s{} [label=<
                 _ => "ff5080",
             }
     }
-    fn lcm(a: usize, b: usize) -> usize {
-        fn gcd(a: usize, b: usize) -> usize {
-            let mut a = a;
-            let mut b = b;
-            while b != 0 {
-                (a, b) = (b, a % b);
-            }
-            a
-        }
-        (a * b) / gcd(a, b)
-    }
 }
 
 struct Edge {
@@ -187,4 +176,17 @@ impl Edge {
             self.from, self.from_offset, self.to, self.to_offset
         )
     }
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    let mut a = a;
+    let mut b = b;
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+fn lcm(a: usize, b: usize) -> usize {
+    (a * b) / gcd(a, b)
 }
