@@ -426,47 +426,32 @@ fn make_graph_view(uir: &uir::Uir, change_range: Option<Range>) -> Option<String
 
     let mut graph = Graph::new();
     let mut node_mapping = std::collections::HashMap::new();
-    let mut outs_counts = std::collections::HashMap::new();
-    let mut ins_counts = std::collections::HashMap::new();
+    // let mut outs_counts = std::collections::HashMap::new();
+    // let mut ins_counts = std::collections::HashMap::new();
     for node_idx in func.graph.node_indices() {
         let label = display_uir_node(&func.graph[node_idx]);
+        let n_outs = func.node_metas[&node_idx];
+        // outs_counts.insert(node_idx, n_outs);
+        let n_ins = func.graph.edges(node_idx).count();
         let new_node_id = graph.add_node(
             label,
             format!("{:?}", func.graph[node_idx])
                 .chars()
                 .filter(char::is_ascii_alphanumeric)
                 .collect::<String>(),
+            n_ins,
+            n_outs,
         );
         node_mapping.insert(node_idx, new_node_id);
-
-        let n_outs = func
-            .graph
-            .edges_directed(node_idx, petgraph::Direction::Incoming)
-            .map(|e| e.weight().0)
-            .max()
-            .map_or(0, |x| x + 1);
-        outs_counts.insert(node_idx, n_outs);
-        let n_ins = func.graph.edges(node_idx).count();
-        ins_counts.insert(node_idx, n_ins);
+        // ins_counts.insert(node_idx, n_ins);
     }
 
     for edge_idx in func.graph.edge_indices() {
         let (receiver, source) = func.graph.edge_endpoints(edge_idx).unwrap();
-        let n_outs = outs_counts[&source];
-        let n_ins = ins_counts[&receiver];
         let (out_i, in_i) = func.graph[edge_idx];
-        let port_pos = |num: usize, i: usize| {
-            let i: isize = i.try_into().unwrap();
-            let num: isize = num.try_into().unwrap();
-            let mut x = i - num / 2;
-            if num % 2 == 0 && x >= 0 {
-                x += 1;
-            }
-            x
-        };
         let a = node_mapping[&source].clone();
         let b = node_mapping[&receiver].clone();
-        graph.add_edge(a, b, port_pos(n_outs, out_i), port_pos(n_ins, in_i));
+        graph.add_edge(a, b, out_i, in_i);
     }
 
     Some(graph.dot_str())

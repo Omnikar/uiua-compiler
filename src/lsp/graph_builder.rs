@@ -13,19 +13,24 @@ impl Graph {
             edges: Vec::new(),
         }
     }
-    pub fn add_node(&mut self, label: String, id: impl Into<Rc<str>>) -> Rc<str> {
+    pub fn add_node(
+        &mut self,
+        label: String,
+        id: impl Into<Rc<str>>,
+        num_ins: usize,
+        num_outs: usize,
+    ) -> Rc<str> {
         let id = id.into();
         if self.nodes.contains_key(&*id) {
-            self.add_node(label, format!("{id}0"))
+            self.add_node(label, format!("{id}0"), num_ins, num_outs)
         } else {
             self.nodes.insert(
                 id.clone(),
                 Node {
                     label,
-                    side_ports: 0,
-                    has_center_connection: false,
                     id: id.clone(),
-                    adicity: 0,
+                    num_ins,
+                    num_outs,
                 },
             );
             id
@@ -35,16 +40,14 @@ impl Graph {
         &mut self,
         from: impl Into<Rc<str>>,
         to: impl Into<Rc<str>>,
-        from_offset: isize,
-        to_offset: isize,
+        from_offset: usize,
+        to_offset: usize,
     ) {
         let (from, to) = (from.into(), to.into());
-        for (id, offset) in [(&from, from_offset), (&to, to_offset)] {
-            let node = self.nodes.get_mut(id).unwrap();
-            node.side_ports = node.side_ports.max(offset.unsigned_abs());
-            node.has_center_connection |= offset == 0;
-        }
-        self.nodes.get_mut(&to).unwrap().adicity += 1;
+        // let to_node = self.nodes.get_mut(&to).unwrap();
+        // to_node.num_ins = to_node.num_ins.max(to_offset + 1);
+        // let from_node = self.nodes.get_mut(&from).unwrap();
+        // from_node.num_outs = from_node.num_outs.max(from_offset + 1);
         self.edges.push(Edge {
             from,
             to,
@@ -77,42 +80,82 @@ digraph structs {{
 
 struct Node {
     label: String,
-    side_ports: usize,
-    has_center_connection: bool,
+    num_ins: usize,
+    num_outs: usize,
     id: Rc<str>,
-    adicity: usize,
 }
 impl Node {
     fn dot_str(&self) -> String {
-        let mut cells = Vec::new();
-        for i in (1..=self.side_ports).rev() {
-            cells.push(format!(r#"<TD PORT="f_{i}"></TD>"#));
+        let mut top_cells = Vec::new();
+        let mut bottom_cells = Vec::new();
+        let ins = self.num_ins.max(1);
+        let outs = self.num_outs.max(1);
+        let lcm = Node::lcm(ins, outs);
+        let in_span = lcm / ins;
+        let out_span = lcm / outs;
+        if !self.label.is_empty() {
+            for i in 0..outs {
+                top_cells.push(format!(
+                    r#"<TD PORT="t{i}" COLSPAN="{out_span}" WIDTH="5"></TD>"#
+                ));
+            }
+            for i in 0..ins {
+                bottom_cells.push(format!(
+                    r#"<TD PORT="b{i}" COLSPAN="{in_span}" WIDTH="5"></TD>"#
+                ));
+            }
         }
-        if self.has_center_connection || !self.label.is_empty() {
-            cells.push(format!(r#"<TD PORT="f0">{}</TD>"#, self.label));
-        }
-        for i in 1..=self.side_ports {
-            cells.push(format!(r#"<TD PORT="f{i}"></TD>"#));
-        }
+        let label_str = if self.label.is_empty() && (self.num_ins * self.num_outs == 0) {
+            let mut cells = Vec::new();
+            for i in 0..(self.num_ins.max(self.num_outs)) {
+                cells.push(format!(
+                    r#"<TD PORT="{}{}" CELLPADDING="5"></TD>"#,
+                    if self.num_ins == 0 { "t" } else { "b" },
+                    i
+                ));
+            }
+            format!(r"<TR>{}</TR>", cells.join(""))
+        } else {
+            format!(
+                r#"<TR><TD COLSPAN="{lcm}">{}</TD></TR>"#,
+                self.label.replace('\n', "<BR/>")
+            )
+        };
+        let top_str = format!(
+            r#"<TR><TD ROWSPAN="3"></TD>{}<TD ROWSPAN="3"></TD></TR>"#,
+            top_cells.join("")
+        );
+        let bottom_str = format!(r"<TR>{}</TR>", bottom_cells.join(""));
         format!(
             r#"
 s{} [label=<
-    <TABLE BORDER="0" CELLBORDER="{}" CELLSPACING="0" CELLPADDING="{}">
-      <TR>{}</TR>
+    <TABLE BORDER="0" CELLBORDER="{}" CELLSPACING="0">
+      {}
+      {}
+      {}
     </TABLE>>
     fontcolor="{}"
 ];
 "#,
             self.id,
             u8::from(self.label.is_empty()),
-            if self.label.is_empty() { 8 } else { 2 },
-            cells.join(""),
+            if self.label.is_empty() {
+                String::new()
+            } else {
+                top_str
+            },
+            label_str,
+            if self.label.is_empty() {
+                String::new()
+            } else {
+                bottom_str
+            },
             self.color()
         )
     }
     fn color(&self) -> String {
         "#".to_owned()
-            + match self.adicity {
+            + match self.num_ins {
                 0 => "ed5e6a",
                 1 => "95d16a",
                 2 => "54b0fc",
@@ -122,30 +165,30 @@ s{} [label=<
                 _ => "ff5080",
             }
     }
+    fn lcm(a: usize, b: usize) -> usize {
+        fn gcd(a: usize, b: usize) -> usize {
+            let mut a = a;
+            let mut b = b;
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        }
+        (a * b) / gcd(a, b)
+    }
 }
 
 struct Edge {
     from: Rc<str>,
     to: Rc<str>,
-    from_offset: isize,
-    to_offset: isize,
+    from_offset: usize,
+    to_offset: usize,
 }
 impl Edge {
     fn dot_str(&self) -> String {
         format!(
-            "s{}:f{} -> s{}:f{};",
-            self.from,
-            pos_str(self.from_offset),
-            self.to,
-            pos_str(self.to_offset)
+            "s{}:t{} -> s{}:b{};",
+            self.from, self.from_offset, self.to, self.to_offset
         )
-    }
-}
-
-fn pos_str(x: isize) -> String {
-    if x < 0 {
-        format!("_{}", x.abs())
-    } else {
-        x.to_string()
     }
 }

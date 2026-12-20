@@ -85,7 +85,7 @@ impl crate::generic_ir::FunctionNode for Node {
 /// A Uiua function represented in UIR
 ///
 /// Graph nodes are expected to be added in program order.
-pub type Function = crate::generic_ir::Function<(), Node, ()>;
+pub type Function = crate::generic_ir::Function<(), Node, usize>;
 
 #[cfg(test)]
 mod tests {
