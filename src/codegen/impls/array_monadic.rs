@@ -1,0 +1,172 @@
+use tamago::{BaseType, Block, Expr, IfBuilder, Statement, Type, UnaryOp};
+
+use crate::{
+    codegen::{
+        CompileContext, constant,
+        utils::{
+            add, arrow, assign, call, call_stmt, counting_for, dot, lt, malloc, mul, size_t, sub,
+            var,
+        },
+    },
+    tir::{ValueInfo, types},
+};
+
+pub fn len(
+    in_info: &ValueInfo,
+    in_expr: Expr,
+    _out_info: &ValueInfo,
+    out_expr: Expr,
+    ctx: &mut CompileContext,
+) {
+    match in_info {
+        ValueInfo::Scalar(_) => ctx.block.stmts.push(assign(out_expr, Expr::Int(1))),
+        ValueInfo::Array(_) => ctx.block.stmts.push(assign(
+            out_expr,
+            Expr::new_arr_index(dot(in_expr, "dims"), Expr::UInt(0)),
+        )),
+        _ => todo!(),
+    }
+}
+
+pub fn shape(
+    in_info: &ValueInfo,
+    in_expr: Expr,
+    out_info: &ValueInfo,
+    out_expr: Expr,
+    ctx: &mut CompileContext,
+) {
+    let out_entry = ctx.tmk(out_info);
+    let out_inner_entry = ctx.tget(&out_entry.inners[0]);
+    let out_scalar_entry = ctx.tget(&out_inner_entry.inners[0]);
+
+    match in_info {
+        ValueInfo::Scalar(_) => {
+            ctx.block.stmts.push(assign(
+                out_expr,
+                constant(
+                    &ValueInfo::Array(Box::new(types::ArrayInfo::Known {
+                        element_type: ValueInfo::Scalar(types::ScalarInfo::Bool(Some(false))),
+                        value: types::ArrayValue {
+                            shape: vec![0],
+                            data: Vec::new(),
+                        },
+                    })),
+                    ctx.type_cache,
+                    ctx.scope,
+                ),
+            ));
+        }
+        ValueInfo::Array(array_info) => {
+            let rank = array_info.sym_shape().unwrap().len();
+            let ptr_expr = var(
+                "new_ptr",
+                Type::ptr(out_inner_entry.typ.clone()),
+                Some(malloc(add(
+                    Expr::new_sizeof(out_inner_entry.typ),
+                    mul(
+                        Expr::new_sizeof(out_scalar_entry.typ),
+                        Expr::UInt(rank as u64),
+                    ),
+                ))),
+                ctx.block,
+            );
+            ctx.block.stmts.push(call_stmt(
+                "atomic_init",
+                [
+                    Expr::new_unary(arrow(ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
+                    Expr::UInt(1),
+                ],
+            ));
+            ctx.block
+                .stmts
+                .push(counting_for(Expr::UInt(rank as u64), |i_expr| {
+                    assign(
+                        Expr::new_arr_index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
+                        Expr::new_arr_index(dot(in_expr, "dims"), i_expr.clone()),
+                    )
+                }));
+            ctx.block
+                .stmts
+                .push(assign(dot(out_expr.clone(), "ptr"), ptr_expr));
+            ctx.block.stmts.push(assign(
+                Expr::new_arr_index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
+                Expr::UInt(rank as u64),
+            ));
+        }
+        _ => todo!(),
+    }
+}
+
+pub fn range(
+    in_info: &ValueInfo,
+    in_expr: Expr,
+    out_info: &ValueInfo,
+    out_expr: Expr,
+    ctx: &mut CompileContext,
+) {
+    match in_info {
+        ValueInfo::Scalar(scalar_info) => match scalar_info {
+            types::ScalarInfo::Bool(_) => todo!(),
+            types::ScalarInfo::Int(..) => {
+                let int = ctx.tmk(in_info).typ;
+                let out_entry = ctx.tmk(out_info);
+
+                let mag_expr = var(
+                    "mag",
+                    int.clone(),
+                    Some(Expr::new_cast(size_t(), call("imaxabs", [in_expr.clone()]))),
+                    ctx.block,
+                );
+                let neg_expr = var(
+                    "neg",
+                    Type::base(BaseType::Bool),
+                    Some(lt(in_expr, Expr::Int(0))),
+                    ctx.block,
+                );
+                let inner_type = ctx.tget(&out_entry.inners[0]).typ;
+                let ptr_expr = var(
+                    "ptr",
+                    Type::ptr(inner_type.clone()),
+                    Some(malloc(add(
+                        Expr::new_sizeof(inner_type),
+                        mul(Expr::new_sizeof(int.clone()), mag_expr.clone()),
+                    ))),
+                    ctx.block,
+                );
+                ctx.block
+                    .stmts
+                    .push(counting_for(mag_expr.clone(), |i_expr| {
+                        let lhs_expr =
+                            Expr::new_arr_index(arrow(ptr_expr.clone(), "data"), i_expr.clone());
+                        let i_cast_expr = Expr::new_cast(int, i_expr);
+                        Statement::If(
+                            IfBuilder::new(neg_expr)
+                                .then(
+                                    Block::new()
+                                        .statement(assign(
+                                            lhs_expr.clone(),
+                                            sub(Expr::Int(-1), i_cast_expr.clone()),
+                                        ))
+                                        .build(),
+                                )
+                                .other(
+                                    Block::new()
+                                        .statement(assign(lhs_expr, i_cast_expr))
+                                        .build(),
+                                )
+                                .build(),
+                        )
+                    }));
+                ctx.block
+                    .stmts
+                    .push(assign(dot(out_expr.clone(), "ptr"), ptr_expr));
+                ctx.block.stmts.push(assign(
+                    Expr::new_arr_index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
+                    mag_expr,
+                ));
+            }
+            _ => todo!(),
+        },
+        _ => todo!(),
+    }
+}

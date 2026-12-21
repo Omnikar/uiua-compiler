@@ -1,11 +1,15 @@
+mod array_monadic;
+
 use petgraph::visit::EdgeRef;
 use tamago::{BinOp, Expr, Scope, UnaryOp};
 
-use super::{
-    TypeCache,
-    utils::{call, gt, lt, sub},
+use crate::{
+    codegen::{
+        CompileContext, TypeCache,
+        utils::{call, gt, lt, sub},
+    },
+    tir::{self, ValueInfo, types::ScalarInfo},
 };
-use crate::tir::{self, ValueInfo, types::ScalarInfo};
 
 pub fn pervasive_monadic<'a>(
     node_idx: petgraph::stable_graph::NodeIndex,
@@ -111,6 +115,20 @@ pub fn pervasive_monadic<'a>(
         N::FuncPrim(P::Impl(Ip::ASinH)) => Box::new(|expr| call("asinh", [expr])),
         N::FuncPrim(P::Impl(Ip::ACosH)) => Box::new(|expr| call("acosh", [expr])),
         N::FuncPrim(P::Impl(Ip::ATanH)) => Box::new(|expr| call("atanh", [expr])),
+        _ => return None,
+    })
+}
+
+type ArrayMonadicImplFn = fn(&ValueInfo, Expr, &ValueInfo, Expr, &mut CompileContext);
+pub fn array_monadic(node: &tir::Node) -> Option<ArrayMonadicImplFn> {
+    use array_monadic as am;
+    use tir::Node as N;
+    use tir::Prim as P;
+    use uiua::Primitive as Pr;
+    Some(match node {
+        N::FuncPrim(P::Prim(Pr::Len)) => am::len,
+        N::FuncPrim(P::Prim(Pr::Shape)) => am::shape,
+        N::FuncPrim(P::Prim(Pr::Range)) => am::range,
         _ => return None,
     })
 }

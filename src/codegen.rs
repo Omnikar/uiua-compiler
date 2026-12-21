@@ -33,6 +33,14 @@ impl CompileContext<'_> {
             tir: self.tir,
         }
     }
+
+    fn tmk(&mut self, value_info: &ValueInfo) -> TypeCacheEntry {
+        self.type_cache.mk(value_info, self.scope)
+    }
+
+    fn tget(&mut self, name: &str) -> TypeCacheEntry {
+        self.type_cache.get(name)
+    }
 }
 
 pub fn tir_to_c(tir: &Tir) -> Scope {
@@ -460,14 +468,17 @@ fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) ->
             );
             scope.global_stmts.push(data_stmt);
 
-            Expr::new_init_struct_designated(
-                ["ptr", "dims"].map(str::to_owned).to_vec(),
-                vec![
-                    Expr::new_unary(ident(data_name), UnaryOp::AddrOf),
-                    Expr::new_init_arr_in_order(
-                        shape.iter().map(|dim| Expr::UInt(*dim as u64)).collect(),
-                    ),
-                ],
+            Expr::new_cast(
+                typ.typ,
+                Expr::new_init_struct_designated(
+                    ["ptr", "dims"].map(str::to_owned).to_vec(),
+                    vec![
+                        Expr::new_unary(ident(data_name), UnaryOp::AddrOf),
+                        Expr::new_init_arr_in_order(
+                            shape.iter().map(|dim| Expr::UInt(*dim as u64)).collect(),
+                        ),
+                    ],
+                ),
             )
         }
         ValueInfo::Map(_) => todo!(),
@@ -541,6 +552,34 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 }
             }
             owned_vals.insert(new_ident, (out_info, 1));
+        } else if let Some(func) = impls::array_monadic(&tir_func.graph[node_idx]) {
+            let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
+            let dep_node = dep_edge.target().index();
+            let dep_idx = dep_edge.weight().0;
+            let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+            let out_info = &tir_func.node_metas[&node_idx][0];
+
+            let old_ident = format!("val{dep_node}_{dep_idx}");
+            let in_expr = ident(old_ident);
+            let new_ident = format!("val{}_0", node_idx.index());
+            let out_expr = var(
+                new_ident,
+                ctx.type_cache.mk(out_info, ctx.scope).typ,
+                None,
+                ctx.block,
+            );
+
+            let mut block = Block::new().build();
+
+            func(
+                in_info,
+                in_expr,
+                out_info,
+                out_expr,
+                &mut ctx.with_block(&mut block),
+            );
+
+            ctx.block.stmts.push(Statement::Block(block));
         } else {
             let node = &tir_func.graph[node_idx];
             match node {
@@ -571,204 +610,6 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         Some(constant(value_info, ctx.type_cache, ctx.scope)),
                         ctx.block,
                     );
-                }
-                Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Len)) => {
-                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
-                    let dep_node = dep_edge.target().index();
-                    let dep_idx = dep_edge.weight().0;
-                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
-                    let out_info = &tir_func.node_metas[&node_idx][0];
-                    // let in_entry = ctx.type_cache.mk(in_info, ctx.scope);
-                    let out_entry = ctx.type_cache.mk(out_info, ctx.scope);
-
-                    let old_ident = format!("val{dep_node}_{dep_idx}");
-                    let in_expr = ident(old_ident);
-                    let new_ident = format!("val{}_0", node_idx.index());
-
-                    match in_info {
-                        ValueInfo::Scalar(_) => {
-                            var(new_ident, out_entry.typ, Some(Expr::Int(1)), ctx.block);
-                        }
-                        ValueInfo::Array(_) => {
-                            var(
-                                new_ident,
-                                out_entry.typ,
-                                Some(Expr::new_arr_index(dot(in_expr, "dims"), Expr::UInt(0))),
-                                ctx.block,
-                            );
-                        }
-                        _ => todo!(),
-                    }
-                }
-                Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Shape)) => {
-                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
-                    let dep_node = dep_edge.target().index();
-                    let dep_idx = dep_edge.weight().0;
-                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
-                    let out_info = &tir_func.node_metas[&node_idx][0];
-                    // let in_entry = ctx.type_cache.mk(in_info, ctx.scope);
-                    let out_entry = ctx.type_cache.mk(out_info, ctx.scope);
-
-                    let old_ident = format!("val{dep_node}_{dep_idx}");
-                    let in_expr = ident(old_ident);
-                    let new_ident = format!("val{}_0", node_idx.index());
-
-                    let out_inner_entry = ctx.type_cache.get(&out_entry.inners[0]);
-                    let out_scalar_entry = ctx.type_cache.get(&out_inner_entry.inners[0]);
-
-                    match in_info {
-                        ValueInfo::Scalar(_) => {
-                            var(
-                                new_ident,
-                                out_entry.typ,
-                                Some(constant(
-                                    &ValueInfo::Array(Box::new(types::ArrayInfo::Known {
-                                        element_type: ValueInfo::Scalar(types::ScalarInfo::Bool(
-                                            Some(false),
-                                        )),
-                                        value: types::ArrayValue {
-                                            shape: vec![0],
-                                            data: Vec::new(),
-                                        },
-                                    })),
-                                    ctx.type_cache,
-                                    ctx.scope,
-                                )),
-                                ctx.block,
-                            );
-                        }
-                        ValueInfo::Array(array_info) => {
-                            let rank = array_info.sym_shape().unwrap().len();
-                            let mut block = Block::new().build();
-                            let ptr_expr = var(
-                                "new_ptr",
-                                Type::ptr(out_inner_entry.typ.clone()),
-                                Some(malloc(add(
-                                    Expr::new_sizeof(out_inner_entry.typ),
-                                    mul(
-                                        Expr::new_sizeof(out_scalar_entry.typ),
-                                        Expr::UInt(rank as u64),
-                                    ),
-                                ))),
-                                &mut block,
-                            );
-                            block.stmts.push(call_stmt(
-                                "atomic_init",
-                                [
-                                    Expr::new_unary(arrow(ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
-                                    Expr::UInt(1),
-                                ],
-                            ));
-                            block
-                                .stmts
-                                .push(counting_for(Expr::UInt(rank as u64), |i_expr| {
-                                    assign(
-                                        Expr::new_arr_index(
-                                            arrow(ptr_expr.clone(), "data"),
-                                            i_expr.clone(),
-                                        ),
-                                        Expr::new_arr_index(dot(in_expr, "dims"), i_expr.clone()),
-                                    )
-                                }));
-                            let var_expr = var(new_ident, out_entry.typ, None, ctx.block);
-                            block
-                                .stmts
-                                .push(assign(dot(var_expr.clone(), "ptr"), ptr_expr));
-                            block.stmts.push(assign(
-                                Expr::new_arr_index(dot(var_expr.clone(), "dims"), Expr::UInt(0)),
-                                Expr::UInt(rank as u64),
-                            ));
-                            ctx.block.stmts.push(Statement::Block(block));
-                        }
-                        _ => todo!(),
-                    }
-                }
-                Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Range)) => {
-                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
-                    let dep_node = dep_edge.target().index();
-                    let dep_idx = dep_edge.weight().0;
-                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
-                    let out_info = &tir_func.node_metas[&node_idx][0];
-                    let in_entry = ctx.type_cache.mk(in_info, ctx.scope);
-                    let out_entry = ctx.type_cache.mk(out_info, ctx.scope);
-
-                    let old_ident = format!("val{dep_node}_{dep_idx}");
-                    let in_expr = ident(old_ident);
-                    let new_ident = format!("val{}_0", node_idx.index());
-
-                    match in_info {
-                        ValueInfo::Scalar(scalar_info) => match scalar_info {
-                            types::ScalarInfo::Bool(_) => todo!(),
-                            types::ScalarInfo::Int(..) => {
-                                let int = in_entry.typ;
-                                let mut block = Block::new().build();
-                                let mag_expr = var(
-                                    "mag",
-                                    int.clone(),
-                                    Some(Expr::new_cast(
-                                        size_t(),
-                                        call("imaxabs", [in_expr.clone()]),
-                                    )),
-                                    &mut block,
-                                );
-                                let neg_expr = var(
-                                    "neg",
-                                    Type::base(BaseType::Bool),
-                                    Some(lt(in_expr, Expr::Int(0))),
-                                    &mut block,
-                                );
-                                let inner_type = ctx.type_cache.get(&out_entry.inners[0]).typ;
-                                let ptr_expr = var(
-                                    "ptr",
-                                    Type::ptr(inner_type.clone()),
-                                    Some(malloc(add(
-                                        Expr::new_sizeof(inner_type),
-                                        mul(Expr::new_sizeof(int.clone()), mag_expr.clone()),
-                                    ))),
-                                    &mut block,
-                                );
-                                block.stmts.push(counting_for(mag_expr.clone(), |i_expr| {
-                                    let lhs_expr = Expr::new_arr_index(
-                                        arrow(ptr_expr.clone(), "data"),
-                                        i_expr.clone(),
-                                    );
-                                    let i_cast_expr = Expr::new_cast(int, i_expr);
-                                    Statement::If(
-                                        IfBuilder::new(neg_expr)
-                                            .then(
-                                                Block::new()
-                                                    .statement(assign(
-                                                        lhs_expr.clone(),
-                                                        sub(Expr::Int(-1), i_cast_expr.clone()),
-                                                    ))
-                                                    .build(),
-                                            )
-                                            .other(
-                                                Block::new()
-                                                    .statement(assign(lhs_expr, i_cast_expr))
-                                                    .build(),
-                                            )
-                                            .build(),
-                                    )
-                                }));
-                                let var_expr = var(new_ident, out_entry.typ, None, ctx.block);
-                                block
-                                    .stmts
-                                    .push(assign(dot(var_expr.clone(), "ptr"), ptr_expr));
-                                block.stmts.push(assign(
-                                    Expr::new_arr_index(
-                                        dot(var_expr.clone(), "dims"),
-                                        Expr::UInt(0),
-                                    ),
-                                    mag_expr,
-                                ));
-                                ctx.block.stmts.push(Statement::Block(block));
-                            }
-                            _ => unreachable!(),
-                        },
-                        ValueInfo::Array(_) => todo!(),
-                        _ => unreachable!(),
-                    }
                 }
                 Node::FuncPrim(_) => todo!(),
                 Node::TirOp(_) => todo!(),
