@@ -82,23 +82,32 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                 },
             },
             S::Int(val, false) => match val {
-                Some(val) if let Ok(val_usize) = usize::try_from(*val) => A::Known {
-                    element_type: V::Scalar(S::Int(None, false)),
-                    value: types::ArrayValue {
-                        shape: vec![val_usize],
-                        data: match val {
-                            0.. => (0..*val)
-                                .into_iter()
-                                .map(|i| V::Scalar(S::Int(Some(i), false)))
-                                .collect(),
-                            ..0 => (*val..0)
-                                .into_iter()
-                                .rev()
-                                .map(|i| V::Scalar(S::Int(Some(i), false)))
-                                .collect(),
-                        },
-                    },
-                },
+                Some(val) if let Ok(val_usize) = usize::try_from(*val) => {
+                    if *val < 1000 {
+                        A::Known {
+                            element_type: V::Scalar(S::Int(None, false)),
+                            value: types::ArrayValue {
+                                shape: vec![val_usize],
+                                data: match val {
+                                    0.. => (0..*val)
+                                        .into_iter()
+                                        .map(|i| V::Scalar(S::Int(Some(i), false)))
+                                        .collect(),
+                                    ..0 => (*val..0)
+                                        .into_iter()
+                                        .rev()
+                                        .map(|i| V::Scalar(S::Int(Some(i), false)))
+                                        .collect(),
+                                },
+                            },
+                        }
+                    } else {
+                        A::Ranked {
+                            element_type: V::Scalar(S::Int(None, false)),
+                            shape: vec![val_usize.into()],
+                        }
+                    }
+                }
                 _ => A::Ranked {
                     element_type: V::Scalar(S::Int(None, false)),
                     shape: vec![Expr::new_var()],
