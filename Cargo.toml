@@ -33,12 +33,7 @@ tempfile = "3"
 # inkwell = { version = "0.10.0", features = ["llvm22-1"] }
 # tamago = "0.2.0"
 tamago = { git = "https://github.com/Omnikar/tamago.git", branch = "block-statement" }
-uiua = {
-  git = "https://github.com/Omnikar/uiua",
-  branch = "ron-compatible",
-  default-features = false,
-  features = ["native_sys"],
-}
+uiua = { git = "https://github.com/Omnikar/uiua", branch = "ron-compatible", default-features = false, features = ["native_sys"] }
 
 # libffi-sys = { version = "3.3.3", features = ["system"] }
 

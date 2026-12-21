@@ -16,6 +16,7 @@ mod fetch_externals {
     use std::path::PathBuf;
 
     const DEPS_FILE: &str = "src/lsp/external-deps.toml";
+    const PROVIDED_EXTERNAL_DEPS_VAR: &str = "UIUAC_EXTERNAL_DEPS_DIR";
 
     #[derive(serde::Deserialize)]
     struct Resource {
@@ -33,7 +34,8 @@ mod fetch_externals {
     pub fn fetch_externals() -> Result<()> {
         let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
         let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("external-deps");
-        println!("cargo::rerun-if-changed={DEPS_FILE}",);
+        println!("cargo::rerun-if-changed={DEPS_FILE}");
+        println!("cargo::rerun-if-env-changed={PROVIDED_EXTERNAL_DEPS_VAR}");
 
         std::fs::create_dir_all(&out_dir).context("Failed to create output directory")?;
 
@@ -41,6 +43,7 @@ mod fetch_externals {
             .with_context(|| format!("Missing external dependencies file at {DEPS_FILE}"))?;
         let externals: Externals = toml::from_str(&externals_str)
             .context("Could not deserialize external dependencies file")?;
+
         let externals_to_fetch = externals
             .resources
             .into_iter()
@@ -50,7 +53,17 @@ mod fetch_externals {
             })
             .collect::<Vec<_>>();
 
-        let responses = externals_to_fetch
+        let responses = if let Ok(provided_deps_dir) = std::env::var(PROVIDED_EXTERNAL_DEPS_VAR) {
+            let provided_deps_dir = PathBuf::from(provided_deps_dir);
+            externals_to_fetch
+                .iter()
+                .map(|x| {
+                    std::fs::read(provided_deps_dir.join(&x.destination))
+                        .context("Failed to read provided external resource")
+                })
+                .collect::<Result<Vec<_>>>()?
+        } else {
+            externals_to_fetch
             .iter()
             .map(|x| ureq::get(&x.url)
                 .call()
@@ -59,7 +72,8 @@ mod fetch_externals {
                 .read_to_vec()
                 .context("Failed to read external resource")
             )
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()?
+        };
 
         for (response, resource) in responses.iter().zip(externals_to_fetch.iter()) {
             let response_checksum = STANDARD.encode(Sha256::digest(response));
