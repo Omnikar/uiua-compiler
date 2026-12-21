@@ -21,6 +21,7 @@ mod invoke_c_compiler;
 mod lsp;
 
 use clap::Parser;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
@@ -36,13 +37,21 @@ enum Args {
 #[derive(clap::Args, Debug)]
 struct CompileArgs {
     #[arg(help = "Input file path (- for stdin)")]
-    filepath: String,
+    filepath: PathBuf,
     #[arg(short, help = "Output file path")]
-    output: Option<String>,
-    // TODO: Eventually change the default to executable
+    output: Option<PathBuf>,
     // TODO: Infer based on output filename extension when not provided
-    #[arg(long, value_enum, default_value_t = EmitFormat::Executable)]
+    #[arg(long, value_enum, default_value_t = EmitFormat::Bin)]
     emit: EmitFormat,
+    #[arg(
+        long = "cc-arg",
+        value_name = "ARG",
+        action = clap::ArgAction::Append,
+        allow_hyphen_values = true,
+        conflicts_with = "emit",
+        help = "Pass an argument to the C compiler",
+    )]
+    cc_args: Vec<OsString>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -62,7 +71,7 @@ enum EmitFormat {
     Uir,
     Tir,
     C,
-    Executable,
+    Bin,
 }
 impl std::fmt::Display for EmitFormat {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -215,8 +224,7 @@ impl LoweringState {
 }
 
 fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
-    let filepath = args.filepath;
-    let path = PathBuf::from(&filepath);
+    let path = args.filepath;
     let mut state = match path.extension() {
         Some(ext) if ext == "ua" => LoweringState::Ua(path.clone()),
         Some(ext) if ext == "uasm" => {
@@ -233,7 +241,7 @@ fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
             let tir: tir::Tir = ron::from_str(&tir_text)?;
             LoweringState::Tir(Box::new(tir))
         }
-        None if filepath == "-" => {
+        None if path.as_os_str() == "-" => {
             let mut ua_text = String::new();
             std::io::stdin().read_to_string(&mut ua_text)?;
             LoweringState::UaStr(ua_text)
@@ -245,20 +253,20 @@ fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
         }
     };
 
-    if let EmitFormat::Executable = args.emit {
+    if let EmitFormat::Bin = args.emit {
         let LoweringState::C(scope) = state.convert_to(EmitFormat::C)? else {
             unreachable!()
         };
-        let output_path = args.output.as_deref().unwrap_or("a.out");
+        let output_path = args.output.as_deref().unwrap_or("a.out".as_ref());
         let c_text = scope.to_string();
-        invoke_c_compiler::compile_c(&c_text, output_path)?;
+        invoke_c_compiler::compile_c(&c_text, output_path, args.cc_args)?;
         Ok(())
     } else {
         state = state.convert_to(args.emit)?;
 
         let mut output: Box<dyn Write> = if let Some(filename) = &args.output {
             Box::new(std::fs::File::create(filename)?)
-        } else if args.emit == EmitFormat::Executable {
+        } else if args.emit == EmitFormat::Bin {
             let filename = path.file_stem().unwrap();
             Box::new(std::fs::File::create(filename)?)
         } else {

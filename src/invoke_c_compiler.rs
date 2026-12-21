@@ -3,7 +3,11 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-pub fn compile_c(text: &str, output_path: impl AsRef<OsStr>) -> std::io::Result<()> {
+pub fn compile_c(
+    text: &str,
+    output_path: impl AsRef<OsStr>,
+    extra_args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+) -> std::io::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let runtime_dir = include_dir::include_dir!("runtime");
     runtime_dir.extract(tempdir.path())?;
@@ -22,6 +26,7 @@ pub fn compile_c(text: &str, output_path: impl AsRef<OsStr>) -> std::io::Result<
         .args(["-x", "c", "-"])
         .arg("-o")
         .arg(output_path)
+        .args(extra_args)
         .spawn()?;
 
     let mut stdin = cmd.stdin.as_ref().unwrap();
