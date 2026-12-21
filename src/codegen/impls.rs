@@ -1,7 +1,10 @@
 use petgraph::visit::EdgeRef;
 use tamago::{BinOp, Expr, Scope, UnaryOp};
 
-use super::TypeCache;
+use super::{
+    TypeCache,
+    utils::{call, gt, lt, sub},
+};
 use crate::tir::{self, ValueInfo, types::ScalarInfo};
 
 pub fn pervasive_monadic<'a>(
@@ -25,9 +28,7 @@ pub fn pervasive_monadic<'a>(
         N::FuncPrim(P::Prim(Pr::Not)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_unary(expr, UnaryOp::LogicNeg),
-                ScalarInfo::Int(_, _) | ScalarInfo::Float(_) => {
-                    Expr::new_binary(Expr::Int(1), BinOp::Sub, expr)
-                }
+                ScalarInfo::Int(_, _) | ScalarInfo::Float(_) => sub(Expr::Int(1), expr),
                 _ => unreachable!(),
             })
         }
@@ -38,11 +39,7 @@ pub fn pervasive_monadic<'a>(
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
                 t @ (ScalarInfo::Int(_, _) | ScalarInfo::Float(_)) => {
-                    let expr = Expr::new_binary(
-                        Expr::new_binary(expr.clone(), BinOp::GT, Expr::Int(0)),
-                        BinOp::Sub,
-                        Expr::new_binary(expr, BinOp::LT, Expr::Int(0)),
-                    );
+                    let expr = sub(gt(expr.clone(), Expr::Int(0)), lt(expr, Expr::Int(0)));
                     if let ScalarInfo::Float(_) = t {
                         Expr::new_cast(out_type.clone(), expr)
                     } else {
@@ -69,41 +66,25 @@ pub fn pervasive_monadic<'a>(
         N::FuncPrim(P::Prim(Pr::Abs)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                ScalarInfo::Int(_, _) => {
-                    Expr::new_fn_call_with_name("imaxabs".to_owned(), vec![expr])
-                }
-                ScalarInfo::Float(_) => Expr::new_fn_call_with_name("fabs".to_owned(), vec![expr]),
+                ScalarInfo::Int(_, _) => call("imaxabs", [expr]),
+                ScalarInfo::Float(_) => call("fabs", [expr]),
                 ScalarInfo::Char(_) => todo!(),
             })
         }
         N::FuncPrim(P::Prim(Pr::Sqrt)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                ScalarInfo::Float(_) => Expr::new_fn_call_with_name("sqrt".to_owned(), vec![expr]),
+                ScalarInfo::Float(_) => call("sqrt", [expr]),
                 _ => unreachable!(),
             })
         }
-        N::FuncPrim(P::Prim(Pr::Exp)) => {
-            Box::new(move |expr| Expr::new_fn_call_with_name("exp".to_owned(), vec![expr]))
-        }
-        N::FuncPrim(P::Prim(Pr::Sin)) => {
-            Box::new(move |expr| Expr::new_fn_call_with_name("sin".to_owned(), vec![expr]))
-        }
-        N::FuncPrim(P::Prim(Pr::Cos)) => {
-            Box::new(move |expr| Expr::new_fn_call_with_name("cos".to_owned(), vec![expr]))
-        }
-        N::FuncPrim(P::Prim(Pr::Tan)) => {
-            Box::new(move |expr| Expr::new_fn_call_with_name("tan".to_owned(), vec![expr]))
-        }
-        N::FuncPrim(P::Prim(Pr::SinH)) => {
-            Box::new(move |expr| Expr::new_fn_call_with_name("sinh".to_owned(), vec![expr]))
-        }
-        N::FuncPrim(P::Prim(Pr::CosH)) => {
-            Box::new(move |expr| Expr::new_fn_call_with_name("cosh".to_owned(), vec![expr]))
-        }
-        N::FuncPrim(P::Prim(Pr::TanH)) => {
-            Box::new(move |expr| Expr::new_fn_call_with_name("tanh".to_owned(), vec![expr]))
-        }
+        N::FuncPrim(P::Prim(Pr::Exp)) => Box::new(move |expr| call("exp", [expr])),
+        N::FuncPrim(P::Prim(Pr::Sin)) => Box::new(move |expr| call("sin", [expr])),
+        N::FuncPrim(P::Prim(Pr::Cos)) => Box::new(move |expr| call("cos", [expr])),
+        N::FuncPrim(P::Prim(Pr::Tan)) => Box::new(move |expr| call("tan", [expr])),
+        N::FuncPrim(P::Prim(Pr::SinH)) => Box::new(move |expr| call("sinh", [expr])),
+        N::FuncPrim(P::Prim(Pr::CosH)) => Box::new(move |expr| call("cosh", [expr])),
+        N::FuncPrim(P::Prim(Pr::TanH)) => Box::new(move |expr| call("tanh", [expr])),
         N::FuncPrim(P::Prim(pr @ (Pr::Floor | Pr::Ceil | Pr::Round))) => {
             let out_type = type_cache
                 .mk(&ValueInfo::Scalar(out_info.scalar_type().unwrap()), scope)
@@ -116,10 +97,7 @@ pub fn pervasive_monadic<'a>(
             };
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) | ScalarInfo::Int(..) => expr,
-                ScalarInfo::Float(_) => Expr::new_cast(
-                    out_type.clone(),
-                    Expr::new_fn_call_with_name(func_name.to_owned(), vec![expr]),
-                ),
+                ScalarInfo::Float(_) => Expr::new_cast(out_type.clone(), call(func_name, [expr])),
                 ScalarInfo::Char(_) => todo!(),
             })
         }

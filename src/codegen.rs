@@ -565,14 +565,12 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                     }
                 }
                 Node::Constant(value_info) => {
-                    ctx.block.stmts.push(Statement::Variable(
-                        VariableBuilder::new(
-                            format!("val{}_0", node_idx.index()),
-                            ctx.type_cache.mk(value_info, ctx.scope).typ,
-                        )
-                        .value(constant(value_info, ctx.type_cache, ctx.scope))
-                        .build(),
-                    ));
+                    var(
+                        format!("val{}_0", node_idx.index()),
+                        ctx.type_cache.mk(value_info, ctx.scope).typ,
+                        Some(constant(value_info, ctx.type_cache, ctx.scope)),
+                        ctx.block,
+                    );
                 }
                 Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Range)) => {
                     let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
@@ -803,14 +801,12 @@ fn pervasive_monadic_new_alloc(
     let out_entry = ctx.type_cache.mk(output_info, ctx.scope);
 
     match input_info {
-        ValueInfo::Scalar(_) => {
-            ctx.block.stmts.push(Statement::Variable(
-                VariableBuilder::new(var_name.clone(), out_entry.typ.clone())
-                    .value(scalar_func(input_expr))
-                    .build(),
-            ));
-            ident(var_name)
-        }
+        ValueInfo::Scalar(_) => var(
+            var_name,
+            out_entry.typ.clone(),
+            Some(scalar_func(input_expr)),
+            ctx.block,
+        ),
         ValueInfo::Array(in_array_info) => {
             let ValueInfo::Array(out_array_info) = output_info else {
                 unreachable!()
@@ -954,6 +950,10 @@ mod utils {
         Expr::new_binary(lhs, BinOp::LT, rhs)
     }
 
+    pub fn gt(lhs: Expr, rhs: Expr) -> Expr {
+        Expr::new_binary(lhs, BinOp::GT, rhs)
+    }
+
     pub fn var(var_name: impl ToString, typ: Type, value: Option<Expr>, block: &mut Block) -> Expr {
         let var_name = var_name.to_string();
         let mut var = VariableBuilder::new(var_name.clone(), typ);
@@ -974,9 +974,7 @@ mod utils {
     }
 
     pub fn memcpy(dest: Expr, src: Expr, n: Expr, block: &mut Block) {
-        block
-            .stmts
-            .push(Statement::Expr(call("memcpy", [dest, src, n])));
+        block.stmts.push(call_stmt("memcpy", [dest, src, n]));
     }
 
     pub fn counting_for(bound: Expr, body: impl FnOnce(Expr) -> Statement) -> Statement {
