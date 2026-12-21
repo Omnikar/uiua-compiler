@@ -8,8 +8,21 @@ use crate::{
             var,
         },
     },
-    tir::{ValueInfo, types},
+    tir::{self, ValueInfo, types},
 };
+
+type ArrayMonadicImplFn = fn(&ValueInfo, Expr, &ValueInfo, Expr, &mut CompileContext);
+pub fn get_impl(node: &tir::Node) -> Option<ArrayMonadicImplFn> {
+    use tir::Node as N;
+    use tir::Prim as P;
+    use uiua::Primitive as Pr;
+    Some(match node {
+        N::FuncPrim(P::Prim(Pr::Len)) => len,
+        N::FuncPrim(P::Prim(Pr::Shape)) => shape,
+        N::FuncPrim(P::Prim(Pr::Range)) => range,
+        _ => return None,
+    })
+}
 
 pub fn len(
     in_info: &ValueInfo,

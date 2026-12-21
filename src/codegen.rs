@@ -11,12 +11,13 @@ use tamago::{
 };
 
 use crate::tir::{self, Node, Tir, ValueInfo, types};
-use utils::{
-    add, arrow, assign, call, call_stmt, counting_for, dot, elem_count, eq, ident, malloc, memcpy,
-    mul, size_t, var,
-};
+use utils::{arrow, assign, call, call_stmt, counting_for, dot, eq, ident, size_t, var};
 
-mod impls;
+mod utils;
+mod impls {
+    pub mod pervasive_monadic;
+    pub mod array_monadic;
+}
 
 struct CompileContext<'a> {
     block: &'a mut Block,
@@ -517,8 +518,12 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
     for node_idx in tir_func.graph.node_indices() {
         if tir_func.graph.neighbors(node_idx).count() == 1
             && tir_func.node_metas[&node_idx].len() == 1
-            && let Some(scalar_func) =
-                impls::pervasive_monadic(node_idx, tir_func, ctx.type_cache, ctx.scope)
+            && let Some(scalar_func) = impls::pervasive_monadic::get_scalar_func(
+                node_idx,
+                tir_func,
+                ctx.type_cache,
+                ctx.scope,
+            )
         {
             let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
             let dep_node = dep_edge.target().index();
@@ -530,7 +535,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let in_expr = ident(&old_ident);
             let new_ident = format!("val{}_0", node_idx.index());
 
-            pervasive_monadic_new_alloc(
+            impls::pervasive_monadic::pervasive_monadic_new_alloc_impl(
                 scalar_func,
                 new_ident.clone(),
                 in_expr.clone(),
@@ -552,7 +557,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 }
             }
             owned_vals.insert(new_ident, (out_info, 1));
-        } else if let Some(func) = impls::array_monadic(&tir_func.graph[node_idx]) {
+        } else if let Some(func) = impls::array_monadic::get_impl(&tir_func.graph[node_idx]) {
             let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
             let dep_node = dep_edge.target().index();
             let dep_idx = dep_edge.weight().0;
@@ -734,213 +739,4 @@ fn translate_binding(binding_idx: usize, tir: &Tir, scope: &mut Scope, type_cach
         .build();
 
     scope.global_stmts.push(GlobalStatement::Function(func));
-}
-
-fn pervasive_monadic_new_alloc(
-    scalar_func: impl Fn(Expr) -> Expr,
-    var_name: String,
-    input_expr: Expr,
-    input_info: &ValueInfo,
-    output_info: &ValueInfo,
-    ctx: &mut CompileContext,
-) -> Expr {
-    let in_entry = ctx.tmk(input_info);
-    let out_entry = ctx.tmk(output_info);
-
-    match input_info {
-        ValueInfo::Scalar(_) => var(
-            var_name,
-            out_entry.typ.clone(),
-            Some(scalar_func(input_expr)),
-            ctx.block,
-        ),
-        ValueInfo::Array(in_array_info) => {
-            let ValueInfo::Array(out_array_info) = output_info else {
-                unreachable!()
-            };
-
-            let mut block = Block::new().build();
-
-            let input_expr = var("input", in_entry.typ.clone(), Some(input_expr), &mut block);
-
-            let rank = in_array_info
-                .sym_shape()
-                .expect("Unranked array reached codegen")
-                .len();
-
-            let len_expr = elem_count(input_expr.clone(), rank, &mut block);
-
-            let in_inner_entry = ctx.tget(&in_entry.inners[0]);
-            let in_elem_entry = ctx.tget(&in_inner_entry.inners[0]);
-            let out_inner_entry = ctx.tget(&out_entry.inners[0]);
-            let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
-
-            let new_ptr_expr = var(
-                "new_ptr",
-                Type::ptr(out_inner_entry.typ.clone()),
-                Some(malloc(add(
-                    Expr::new_sizeof(out_inner_entry.typ),
-                    mul(Expr::new_sizeof(out_elem_entry.typ), len_expr.clone()),
-                ))),
-                &mut block,
-            );
-
-            block.stmts.push(call_stmt(
-                "atomic_init",
-                [
-                    Expr::new_unary(arrow(new_ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
-                    Expr::UInt(1),
-                ],
-            ));
-
-            let i_expr = ident("i");
-
-            let mut for_block = Block::new().build();
-            let elem_in_expr = var(
-                "elem_in",
-                in_elem_entry.typ,
-                Some(Expr::new_arr_index(
-                    arrow(dot(input_expr.clone(), "ptr"), "data"),
-                    i_expr.clone(),
-                )),
-                &mut for_block,
-            );
-            let mut sub_ctx = ctx.with_block(&mut for_block);
-            pervasive_monadic_new_alloc(
-                scalar_func,
-                "elem_out".to_owned(),
-                elem_in_expr,
-                in_array_info.element_type(),
-                out_array_info.element_type(),
-                &mut sub_ctx,
-            );
-            for_block.stmts.push(assign(
-                Expr::new_arr_index(arrow(new_ptr_expr.clone(), "data"), i_expr.clone()),
-                ident("elem_out"),
-            ));
-
-            block
-                .stmts
-                .push(counting_for(len_expr, |_| Statement::Block(for_block)));
-
-            let var_expr = var(var_name, out_entry.typ, None, ctx.block);
-            block
-                .stmts
-                .push(assign(dot(var_expr.clone(), "ptr"), new_ptr_expr));
-            memcpy(
-                dot(var_expr.clone(), "dims"),
-                dot(input_expr, "dims"),
-                mul(Expr::new_sizeof(size_t()), Expr::UInt(rank as u64)),
-                &mut block,
-            );
-            ctx.block.stmts.push(Statement::Block(block));
-
-            var_expr
-        }
-        ValueInfo::Map(_) => todo!(),
-        ValueInfo::Struct(_) => todo!(),
-        ValueInfo::Enum(_) => todo!(),
-    }
-}
-
-mod utils {
-    use tamago::{
-        AssignOp, BaseType, BinOp, Block, Expr, ForBuilder, Statement, Type, UnaryOp,
-        VariableBuilder,
-    };
-
-    pub fn size_t() -> Type {
-        Type::base(BaseType::Size)
-    }
-
-    pub fn call(func_name: impl ToString, args: impl Into<Vec<Expr>>) -> Expr {
-        Expr::new_fn_call_with_name(func_name.to_string(), args.into())
-    }
-
-    pub fn call_stmt(func_name: impl ToString, args: impl Into<Vec<Expr>>) -> Statement {
-        Statement::Expr(call(func_name, args))
-    }
-
-    pub fn dot(expr: Expr, field: impl ToString) -> Expr {
-        Expr::new_mem_access(expr, field.to_string())
-    }
-
-    pub fn arrow(expr: Expr, field: impl ToString) -> Expr {
-        Expr::new_ptr_mem_access(expr, field.to_string())
-    }
-
-    pub fn ident(name: impl ToString) -> Expr {
-        Expr::new_ident(name.to_string())
-    }
-
-    pub fn assign(lhs: Expr, rhs: Expr) -> Statement {
-        Statement::Expr(Expr::new_assign(lhs, AssignOp::Assign, rhs))
-    }
-
-    pub fn add(lhs: Expr, rhs: Expr) -> Expr {
-        Expr::new_binary(lhs, BinOp::Add, rhs)
-    }
-
-    pub fn sub(lhs: Expr, rhs: Expr) -> Expr {
-        Expr::new_binary(lhs, BinOp::Sub, rhs)
-    }
-
-    pub fn mul(lhs: Expr, rhs: Expr) -> Expr {
-        Expr::new_binary(lhs, BinOp::Mul, rhs)
-    }
-
-    pub fn eq(lhs: Expr, rhs: Expr) -> Expr {
-        Expr::new_binary(lhs, BinOp::Eq, rhs)
-    }
-
-    pub fn lt(lhs: Expr, rhs: Expr) -> Expr {
-        Expr::new_binary(lhs, BinOp::LT, rhs)
-    }
-
-    pub fn gt(lhs: Expr, rhs: Expr) -> Expr {
-        Expr::new_binary(lhs, BinOp::GT, rhs)
-    }
-
-    pub fn var(var_name: impl ToString, typ: Type, value: Option<Expr>, block: &mut Block) -> Expr {
-        let var_name = var_name.to_string();
-        let mut var = VariableBuilder::new(var_name.clone(), typ);
-        if let Some(value) = value {
-            var = var.value(value);
-        }
-        block.stmts.push(Statement::Variable(var.build()));
-        Expr::new_ident(var_name)
-    }
-
-    pub fn elem_count(arr: Expr, rank: usize, block: &mut Block) -> Expr {
-        let expr = call("elem_count", [dot(arr, "dims"), Expr::UInt(rank as u64)]);
-        var("len", size_t(), Some(expr), block)
-    }
-
-    pub fn malloc(size: Expr) -> Expr {
-        call("malloc", [size])
-    }
-
-    pub fn memcpy(dest: Expr, src: Expr, n: Expr, block: &mut Block) {
-        block.stmts.push(call_stmt("memcpy", [dest, src, n]));
-    }
-
-    pub fn counting_for(bound: Expr, body: impl FnOnce(Expr) -> Statement) -> Statement {
-        let i_expr = ident("i");
-        let body = match body(i_expr.clone()) {
-            Statement::Block(block) => block,
-            stmt => Block::new().statement(stmt).build(),
-        };
-        Statement::For(
-            ForBuilder::new()
-                .init_decl(
-                    VariableBuilder::new_with_str("i", size_t())
-                        .value(Expr::UInt(0))
-                        .build(),
-                )
-                .cond(lt(i_expr.clone(), bound))
-                .step(Expr::new_unary(i_expr, UnaryOp::Inc))
-                .body(body)
-                .build(),
-        )
-    }
 }

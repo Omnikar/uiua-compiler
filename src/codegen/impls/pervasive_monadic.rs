@@ -1,17 +1,18 @@
-mod array_monadic;
-
 use petgraph::visit::EdgeRef;
-use tamago::{BinOp, Expr, Scope, UnaryOp};
+use tamago::{BinOp, Block, Expr, Scope, Statement, Type, UnaryOp};
 
 use crate::{
     codegen::{
         CompileContext, TypeCache,
-        utils::{call, gt, lt, sub},
+        utils::{
+            add, arrow, assign, call, call_stmt, counting_for, dot, elem_count, gt, ident, lt,
+            malloc, memcpy, mul, size_t, sub, var,
+        },
     },
     tir::{self, ValueInfo, types::ScalarInfo},
 };
 
-pub fn pervasive_monadic<'a>(
+pub fn get_scalar_func<'a>(
     node_idx: petgraph::stable_graph::NodeIndex,
     tir_func: &'a tir::Function,
     type_cache: &mut TypeCache,
@@ -119,16 +120,109 @@ pub fn pervasive_monadic<'a>(
     })
 }
 
-type ArrayMonadicImplFn = fn(&ValueInfo, Expr, &ValueInfo, Expr, &mut CompileContext);
-pub fn array_monadic(node: &tir::Node) -> Option<ArrayMonadicImplFn> {
-    use array_monadic as am;
-    use tir::Node as N;
-    use tir::Prim as P;
-    use uiua::Primitive as Pr;
-    Some(match node {
-        N::FuncPrim(P::Prim(Pr::Len)) => am::len,
-        N::FuncPrim(P::Prim(Pr::Shape)) => am::shape,
-        N::FuncPrim(P::Prim(Pr::Range)) => am::range,
-        _ => return None,
-    })
+pub fn pervasive_monadic_new_alloc_impl(
+    scalar_func: impl Fn(Expr) -> Expr,
+    var_name: String,
+    input_expr: Expr,
+    input_info: &ValueInfo,
+    output_info: &ValueInfo,
+    ctx: &mut CompileContext,
+) -> Expr {
+    let in_entry = ctx.tmk(input_info);
+    let out_entry = ctx.tmk(output_info);
+
+    match input_info {
+        ValueInfo::Scalar(_) => var(
+            var_name,
+            out_entry.typ.clone(),
+            Some(scalar_func(input_expr)),
+            ctx.block,
+        ),
+        ValueInfo::Array(in_array_info) => {
+            let ValueInfo::Array(out_array_info) = output_info else {
+                unreachable!()
+            };
+
+            let mut block = Block::new().build();
+
+            let input_expr = var("input", in_entry.typ.clone(), Some(input_expr), &mut block);
+
+            let rank = in_array_info
+                .sym_shape()
+                .expect("Unranked array reached codegen")
+                .len();
+
+            let len_expr = elem_count(input_expr.clone(), rank, &mut block);
+
+            let in_inner_entry = ctx.tget(&in_entry.inners[0]);
+            let in_elem_entry = ctx.tget(&in_inner_entry.inners[0]);
+            let out_inner_entry = ctx.tget(&out_entry.inners[0]);
+            let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
+
+            let new_ptr_expr = var(
+                "new_ptr",
+                Type::ptr(out_inner_entry.typ.clone()),
+                Some(malloc(add(
+                    Expr::new_sizeof(out_inner_entry.typ),
+                    mul(Expr::new_sizeof(out_elem_entry.typ), len_expr.clone()),
+                ))),
+                &mut block,
+            );
+
+            block.stmts.push(call_stmt(
+                "atomic_init",
+                [
+                    Expr::new_unary(arrow(new_ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
+                    Expr::UInt(1),
+                ],
+            ));
+
+            let i_expr = ident("i");
+
+            let mut for_block = Block::new().build();
+            let elem_in_expr = var(
+                "elem_in",
+                in_elem_entry.typ,
+                Some(Expr::new_arr_index(
+                    arrow(dot(input_expr.clone(), "ptr"), "data"),
+                    i_expr.clone(),
+                )),
+                &mut for_block,
+            );
+            let mut sub_ctx = ctx.with_block(&mut for_block);
+            pervasive_monadic_new_alloc_impl(
+                scalar_func,
+                "elem_out".to_owned(),
+                elem_in_expr,
+                in_array_info.element_type(),
+                out_array_info.element_type(),
+                &mut sub_ctx,
+            );
+            for_block.stmts.push(assign(
+                Expr::new_arr_index(arrow(new_ptr_expr.clone(), "data"), i_expr.clone()),
+                ident("elem_out"),
+            ));
+
+            block
+                .stmts
+                .push(counting_for(len_expr, |_| Statement::Block(for_block)));
+
+            let var_expr = var(var_name, out_entry.typ, None, ctx.block);
+            block
+                .stmts
+                .push(assign(dot(var_expr.clone(), "ptr"), new_ptr_expr));
+            memcpy(
+                dot(var_expr.clone(), "dims"),
+                dot(input_expr, "dims"),
+                mul(Expr::new_sizeof(size_t()), Expr::UInt(rank as u64)),
+                &mut block,
+            );
+            ctx.block.stmts.push(Statement::Block(block));
+
+            var_expr
+        }
+        ValueInfo::Map(_) => todo!(),
+        ValueInfo::Struct(_) => todo!(),
+        ValueInfo::Enum(_) => todo!(),
+    }
 }
