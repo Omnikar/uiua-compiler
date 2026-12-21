@@ -17,7 +17,7 @@ pub fn compile_c(
         .map(|x| tempdir.path().join(x.path()))
         .collect_vec();
 
-    let c_compiler = std::env::var("CC").unwrap_or_else(|_| "cc".to_owned());
+    let c_compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
     let mut cmd = Command::new(c_compiler)
         .stdin(Stdio::piped())
         .arg("-I")
