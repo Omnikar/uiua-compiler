@@ -352,13 +352,26 @@ impl TryFrom<&uiua::Value> for ValueInfo {
                 .elements()
                 .map(Self::try_from)
                 .collect::<Result<Vec<_>, _>>()?;
-            let element_type = data
+
+            let element_type = match data
                 .iter()
                 .cloned()
                 .map(Some)
                 .reduce(|x, y| x?.supertype(&y?))
                 .flatten()
-                .ok_or(UiuaValueError::NoArrayType)?;
+            {
+                Some(typ) => typ,
+                None => ValueInfo::Scalar(match value {
+                    uiua::Value::Byte(_) | uiua::Value::Num(_) => {
+                        types::ScalarInfo::Bool(Some(false))
+                    }
+                    uiua::Value::Char(_) => types::ScalarInfo::Char(Some(0 as char)),
+                    uiua::Value::Box(_) => return Err(UiuaValueError::NoArrayType),
+                    uiua::Value::Complex(_) => {
+                        unimplemented!("Complex numbers are currently not supported")
+                    }
+                }),
+            };
             let mut val = Self::Array(Box::new(types::ArrayInfo::Known {
                 element_type,
                 value: types::ArrayValue { shape, data },
