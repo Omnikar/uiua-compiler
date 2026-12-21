@@ -13,6 +13,7 @@ pub fn pervasive_monadic<'a>(
     let node = &tir_func.graph[node_idx];
     let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
     let in_info = &tir_func.node_metas[&dep_edge.target()][dep_edge.weight().0];
+    let out_info = &tir_func.node_metas[&node_idx][0];
     use tir::Node as N;
     use tir::Prim as P;
     use uiua::Primitive as Pr;
@@ -31,13 +32,23 @@ pub fn pervasive_monadic<'a>(
             })
         }
         N::FuncPrim(P::Prim(Pr::Sign)) => {
+            let out_type = type_cache
+                .mk(&ValueInfo::Scalar(out_info.scalar_type().unwrap()), scope)
+                .typ;
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                ScalarInfo::Int(_, _) | ScalarInfo::Float(_) => Expr::new_binary(
-                    Expr::new_binary(expr.clone(), BinOp::GT, Expr::Int(0)),
-                    BinOp::Sub,
-                    Expr::new_binary(expr, BinOp::LT, Expr::Int(0)),
-                ),
+                t @ (ScalarInfo::Int(_, _) | ScalarInfo::Float(_)) => {
+                    let expr = Expr::new_binary(
+                        Expr::new_binary(expr.clone(), BinOp::GT, Expr::Int(0)),
+                        BinOp::Sub,
+                        Expr::new_binary(expr, BinOp::LT, Expr::Int(0)),
+                    );
+                    if let ScalarInfo::Float(_) = t {
+                        Expr::new_cast(out_type.clone(), expr)
+                    } else {
+                        expr
+                    }
+                }
                 ScalarInfo::Char(_) => todo!(),
             })
         }
@@ -92,6 +103,25 @@ pub fn pervasive_monadic<'a>(
         }
         N::FuncPrim(P::Prim(Pr::TanH)) => {
             Box::new(move |expr| Expr::new_fn_call_with_name("tanh".to_owned(), vec![expr]))
+        }
+        N::FuncPrim(P::Prim(pr @ (Pr::Floor | Pr::Ceil | Pr::Round))) => {
+            let out_type = type_cache
+                .mk(&ValueInfo::Scalar(out_info.scalar_type().unwrap()), scope)
+                .typ;
+            let func_name = match pr {
+                Pr::Floor => "floor",
+                Pr::Ceil => "ceil",
+                Pr::Round => "round",
+                _ => unreachable!(),
+            };
+            Box::new(move |expr| match in_info.scalar_type().unwrap() {
+                ScalarInfo::Bool(_) | ScalarInfo::Int(..) => expr,
+                ScalarInfo::Float(_) => Expr::new_cast(
+                    out_type.clone(),
+                    Expr::new_fn_call_with_name(func_name.to_owned(), vec![expr]),
+                ),
+                ScalarInfo::Char(_) => todo!(),
+            })
         }
         _ => return None,
     })

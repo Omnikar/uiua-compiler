@@ -180,8 +180,8 @@ impl TypeCache {
     fn new() -> Self {
         let map = [
             ("bool", BaseType::Bool),
-            ("i64", BaseType::Int64),
-            ("f64", BaseType::Double),
+            ("int", BaseType::Int64),
+            ("float", BaseType::Double),
             ("char", BaseType::UInt32),
         ]
         .into_iter()
@@ -206,8 +206,8 @@ impl TypeCache {
             ValueInfo::Scalar(scalar_info) => {
                 let name = match scalar_info {
                     types::ScalarInfo::Bool(_) => "bool",
-                    types::ScalarInfo::Int(_, _) => "i64",
-                    types::ScalarInfo::Float(_) => "f64",
+                    types::ScalarInfo::Int(_, _) => "int",
+                    types::ScalarInfo::Float(_) => "float",
                     types::ScalarInfo::Char(_) => "char",
                 };
                 self.map[name].clone()
