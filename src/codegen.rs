@@ -12,8 +12,8 @@ use tamago::{
 
 use crate::tir::{self, Node, Tir, ValueInfo, types};
 use utils::{
-    add, arrow, assign, call, call_stmt, counting_for, dot, elem_count, eq, ident, lt, malloc,
-    memcpy, mul, size_t, sub, var,
+    add, arrow, assign, call, call_stmt, counting_for, dot, elem_count, eq, ident, malloc, memcpy,
+    mul, size_t, var,
 };
 
 mod impls;
@@ -539,7 +539,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 ctx,
             );
 
-            if let Some(destr) = ctx.type_cache.mk(in_info, ctx.scope).destructor {
+            if let Some(destr) = ctx.tmk(in_info).destructor {
                 ctx.block
                     .stmts
                     .push(call_stmt(destr, [in_expr, Expr::UInt(1)]));
@@ -562,12 +562,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let old_ident = format!("val{dep_node}_{dep_idx}");
             let in_expr = ident(old_ident);
             let new_ident = format!("val{}_0", node_idx.index());
-            let out_expr = var(
-                new_ident,
-                ctx.type_cache.mk(out_info, ctx.scope).typ,
-                None,
-                ctx.block,
-            );
+            let out_expr = var(new_ident, ctx.tmk(out_info).typ, None, ctx.block);
 
             let mut block = Block::new().build();
 
@@ -606,7 +601,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 Node::Constant(value_info) => {
                     var(
                         format!("val{}_0", node_idx.index()),
-                        ctx.type_cache.mk(value_info, ctx.scope).typ,
+                        ctx.tmk(value_info).typ,
                         Some(constant(value_info, ctx.type_cache, ctx.scope)),
                         ctx.block,
                     );
@@ -625,7 +620,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         .collect_vec();
                     params.extend(called_func.meta.outputs.iter().enumerate().map(
                         |(out_i, out_info)| {
-                            let typ = ctx.type_cache.mk(out_info, ctx.scope).typ;
+                            let typ = ctx.tmk(out_info).typ;
                             let var = var(
                                 format!("val{}_{out_i}", node_idx.index()),
                                 typ,
@@ -656,7 +651,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 continue;
             }
             let out_info = &tir_func.node_metas[&node_idx][out_i];
-            let entry = ctx.type_cache.mk(out_info, ctx.scope);
+            let entry = ctx.tmk(out_info);
             if let Some((f, n)) = if usage_count == 0 {
                 entry.destructor.map(|destr| (destr, 1))
             } else {
@@ -674,7 +669,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
     }
 
     for (name, (info, owned_count)) in owned_vals {
-        if let Some(destr) = ctx.type_cache.mk(info, ctx.scope).destructor {
+        if let Some(destr) = ctx.tmk(info).destructor {
             ctx.block
                 .stmts
                 .push(call_stmt(destr, [ident(name), Expr::UInt(owned_count)]));
@@ -749,8 +744,8 @@ fn pervasive_monadic_new_alloc(
     output_info: &ValueInfo,
     ctx: &mut CompileContext,
 ) -> Expr {
-    let in_entry = ctx.type_cache.mk(input_info, ctx.scope);
-    let out_entry = ctx.type_cache.mk(output_info, ctx.scope);
+    let in_entry = ctx.tmk(input_info);
+    let out_entry = ctx.tmk(output_info);
 
     match input_info {
         ValueInfo::Scalar(_) => var(
@@ -775,10 +770,10 @@ fn pervasive_monadic_new_alloc(
 
             let len_expr = elem_count(input_expr.clone(), rank, &mut block);
 
-            let in_inner_entry = ctx.type_cache.get(&in_entry.inners[0]);
-            let in_elem_entry = ctx.type_cache.get(&in_inner_entry.inners[0]);
-            let out_inner_entry = ctx.type_cache.get(&out_entry.inners[0]);
-            let out_elem_entry = ctx.type_cache.get(&out_inner_entry.inners[0]);
+            let in_inner_entry = ctx.tget(&in_entry.inners[0]);
+            let in_elem_entry = ctx.tget(&in_inner_entry.inners[0]);
+            let out_inner_entry = ctx.tget(&out_entry.inners[0]);
+            let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
 
             let new_ptr_expr = var(
                 "new_ptr",
