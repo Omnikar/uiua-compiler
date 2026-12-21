@@ -109,14 +109,22 @@ impl Expr {
 impl From<isize> for Expr {
     fn from(value: isize) -> Self {
         Self {
-            terms: [([].into(), value)].into(),
+            terms: if value == 0 {
+                [].into()
+            } else {
+                [([].into(), value)].into()
+            },
         }
     }
 }
 impl From<usize> for Expr {
     fn from(value: usize) -> Self {
         Self {
-            terms: [([].into(), value.try_into().unwrap())].into(),
+            terms: if value == 0 {
+                [].into()
+            } else {
+                [([].into(), value.try_into().unwrap())].into()
+            },
         }
     }
 }
