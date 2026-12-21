@@ -572,6 +572,117 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         ctx.block,
                     );
                 }
+                Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Len)) => {
+                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
+                    let dep_node = dep_edge.target().index();
+                    let dep_idx = dep_edge.weight().0;
+                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+                    let out_info = &tir_func.node_metas[&node_idx][0];
+                    // let in_entry = ctx.type_cache.mk(in_info, ctx.scope);
+                    let out_entry = ctx.type_cache.mk(out_info, ctx.scope);
+
+                    let old_ident = format!("val{dep_node}_{dep_idx}");
+                    let in_expr = ident(old_ident);
+                    let new_ident = format!("val{}_0", node_idx.index());
+
+                    match in_info {
+                        ValueInfo::Scalar(_) => {
+                            var(new_ident, out_entry.typ, Some(Expr::Int(1)), ctx.block);
+                        }
+                        ValueInfo::Array(_) => {
+                            var(
+                                new_ident,
+                                out_entry.typ,
+                                Some(Expr::new_arr_index(dot(in_expr, "dims"), Expr::UInt(0))),
+                                ctx.block,
+                            );
+                        }
+                        _ => todo!(),
+                    }
+                }
+                Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Shape)) => {
+                    let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
+                    let dep_node = dep_edge.target().index();
+                    let dep_idx = dep_edge.weight().0;
+                    let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+                    let out_info = &tir_func.node_metas[&node_idx][0];
+                    // let in_entry = ctx.type_cache.mk(in_info, ctx.scope);
+                    let out_entry = ctx.type_cache.mk(out_info, ctx.scope);
+
+                    let old_ident = format!("val{dep_node}_{dep_idx}");
+                    let in_expr = ident(old_ident);
+                    let new_ident = format!("val{}_0", node_idx.index());
+
+                    let out_inner_entry = ctx.type_cache.get(&out_entry.inners[0]);
+                    let out_scalar_entry = ctx.type_cache.get(&out_inner_entry.inners[0]);
+
+                    match in_info {
+                        ValueInfo::Scalar(_) => {
+                            var(
+                                new_ident,
+                                out_entry.typ,
+                                Some(constant(
+                                    &ValueInfo::Array(Box::new(types::ArrayInfo::Known {
+                                        element_type: ValueInfo::Scalar(types::ScalarInfo::Bool(
+                                            Some(false),
+                                        )),
+                                        value: types::ArrayValue {
+                                            shape: vec![0],
+                                            data: Vec::new(),
+                                        },
+                                    })),
+                                    ctx.type_cache,
+                                    ctx.scope,
+                                )),
+                                ctx.block,
+                            );
+                        }
+                        ValueInfo::Array(array_info) => {
+                            let rank = array_info.sym_shape().unwrap().len();
+                            let mut block = Block::new().build();
+                            let ptr_expr = var(
+                                "new_ptr",
+                                Type::ptr(out_inner_entry.typ.clone()),
+                                Some(malloc(add(
+                                    Expr::new_sizeof(out_inner_entry.typ),
+                                    mul(
+                                        Expr::new_sizeof(out_scalar_entry.typ),
+                                        Expr::UInt(rank as u64),
+                                    ),
+                                ))),
+                                &mut block,
+                            );
+                            block.stmts.push(call_stmt(
+                                "atomic_init",
+                                [
+                                    Expr::new_unary(arrow(ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
+                                    Expr::UInt(1),
+                                ],
+                            ));
+                            block
+                                .stmts
+                                .push(counting_for(Expr::UInt(rank as u64), |i_expr| {
+                                    assign(
+                                        Expr::new_arr_index(
+                                            arrow(ptr_expr.clone(), "data"),
+                                            i_expr.clone(),
+                                        ),
+                                        Expr::new_arr_index(dot(in_expr, "dims"), i_expr.clone()),
+                                    )
+                                }));
+                            let var_expr = var(new_ident, out_entry.typ, None, ctx.block);
+                            block
+                                .stmts
+                                .push(assign(dot(var_expr.clone(), "ptr"), ptr_expr));
+                            block.stmts.push(assign(
+                                Expr::new_arr_index(dot(var_expr.clone(), "dims"), Expr::UInt(0)),
+                                Expr::UInt(rank as u64),
+                            ));
+                            ctx.block.stmts.push(Statement::Block(block));
+                        }
+                        _ => todo!(),
+                    }
+                }
                 Node::FuncPrim(tir::Prim::Prim(uiua::Primitive::Range)) => {
                     let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
                     let dep_node = dep_edge.target().index();
