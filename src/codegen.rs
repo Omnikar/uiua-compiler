@@ -98,7 +98,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         } else if let ValueInfo::Scalar(scalar_info) = out_info
             && let Some(fmt_s) = match scalar_info {
                 types::ScalarInfo::Bool(_) => Some("%d\n"),
-                types::ScalarInfo::Int(_, _) => Some("%lld\n"),
+                types::ScalarInfo::Int(..) => Some("%lld\n"),
                 types::ScalarInfo::Float(_) => Some("%f\n"),
                 types::ScalarInfo::Char(_) => None,
             }
@@ -197,7 +197,7 @@ impl TypeCache {
             ValueInfo::Scalar(scalar_info) => {
                 let name = match scalar_info {
                     types::ScalarInfo::Bool(_) => "bool",
-                    types::ScalarInfo::Int(_, _) => "int",
+                    types::ScalarInfo::Int(..) => "int",
                     types::ScalarInfo::Float(_) => "float",
                     types::ScalarInfo::Char(_) => "char",
                 };
@@ -588,7 +588,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                     match in_info {
                         ValueInfo::Scalar(scalar_info) => match scalar_info {
                             types::ScalarInfo::Bool(_) => todo!(),
-                            types::ScalarInfo::Int(_, _) => {
+                            types::ScalarInfo::Int(..) => {
                                 let int = in_entry.typ;
                                 let mut block = Block::new().build();
                                 let mag_expr = var(

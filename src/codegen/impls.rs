@@ -28,7 +28,7 @@ pub fn pervasive_monadic<'a>(
         N::FuncPrim(P::Prim(Pr::Not)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_unary(expr, UnaryOp::LogicNeg),
-                ScalarInfo::Int(_, _) | ScalarInfo::Float(_) => sub(Expr::Int(1), expr),
+                ScalarInfo::Int(..) | ScalarInfo::Float(_) => sub(Expr::Int(1), expr),
                 _ => unreachable!(),
             })
         }
@@ -38,7 +38,7 @@ pub fn pervasive_monadic<'a>(
                 .typ;
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                t @ (ScalarInfo::Int(_, _) | ScalarInfo::Float(_)) => {
+                t @ (ScalarInfo::Int(..) | ScalarInfo::Float(_)) => {
                     let expr = sub(gt(expr.clone(), Expr::Int(0)), lt(expr, Expr::Int(0)));
                     if let ScalarInfo::Float(_) = t {
                         Expr::new_cast(out_type.clone(), expr)
@@ -51,7 +51,7 @@ pub fn pervasive_monadic<'a>(
         }
         N::FuncPrim(P::Prim(Pr::Neg)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
-                ScalarInfo::Int(_, _) | ScalarInfo::Float(_) => Expr::new_unary(expr, UnaryOp::Neg),
+                ScalarInfo::Int(..) | ScalarInfo::Float(_) => Expr::new_unary(expr, UnaryOp::Neg),
                 ScalarInfo::Char(_) => todo!(),
                 _ => unreachable!(),
             })
@@ -66,7 +66,7 @@ pub fn pervasive_monadic<'a>(
         N::FuncPrim(P::Prim(Pr::Abs)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                ScalarInfo::Int(_, _) => call("imaxabs", [expr]),
+                ScalarInfo::Int(..) => call("imaxabs", [expr]),
                 ScalarInfo::Float(_) => call("fabs", [expr]),
                 ScalarInfo::Char(_) => todo!(),
             })
