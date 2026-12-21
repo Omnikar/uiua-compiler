@@ -1,20 +1,19 @@
 #![expect(clippy::too_many_lines, reason = "Codegen is very verbose")]
-#![expect(clippy::similar_names)]
 
 use itertools::Itertools;
 use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
-    BaseType, BinOp, Block, DocComment, EncodingPrefix, Expr, Field, ForBuilder, Function,
-    GlobalStatement, IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope,
-    Statement, Struct, Type, TypeBuilder, UnaryOp, VariableBuilder,
+    BaseType, BinOp, Block, DocComment, EncodingPrefix, Expr, Field, Function, GlobalStatement,
+    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Type,
+    TypeBuilder, UnaryOp, VariableBuilder,
 };
 
 use crate::tir::{self, Node, Tir, ValueInfo, types};
 use utils::{
-    add, arrow, assign, call, call_stmt, dot, elem_count, eq, ident, lt, malloc, memcpy, mul,
-    size_t, sub, var,
+    add, arrow, assign, call, call_stmt, counting_for, dot, elem_count, eq, ident, lt, malloc,
+    memcpy, mul, size_t, sub, var,
 };
 
 mod impls;
@@ -317,11 +316,10 @@ impl TypeCache {
 
                         let cond = Expr::new_binary(ident("old_rc"), BinOp::LTE, n_expr.clone());
                         let arr_expr = ident("arr");
-                        let mut then_block = Block::new();
+                        let mut then_block = Block::new().build();
                         if let Some(elem_destr) = elem_entry.destructor {
-                            let i_expr = ident("i");
                             let len_expr = ident("len");
-                            then_block = then_block.statement(Statement::Variable(
+                            then_block.stmts.push(Statement::Variable(
                                 VariableBuilder::new_with_str("len", size_t())
                                     .value(call(
                                         "elem_count",
@@ -332,36 +330,28 @@ impl TypeCache {
                                     ))
                                     .build(),
                             ));
-                            then_block = then_block.statement(Statement::For(
-                                ForBuilder::new()
-                                    .init_decl(
-                                        VariableBuilder::new_with_str("i", size_t())
-                                            .value(Expr::UInt(0))
-                                            .build(),
-                                    )
-                                    .cond(lt(i_expr.clone(), len_expr))
-                                    .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
-                                    .statement(call_stmt(
-                                        elem_destr,
-                                        [
-                                            Expr::new_arr_index(
-                                                arrow(mut_ptr_expr.clone(), "data"),
-                                                i_expr,
-                                            ),
-                                            n_expr,
-                                        ],
-                                    ))
-                                    .build(),
-                            ));
+                            then_block.stmts.push(counting_for(len_expr, |i_expr| {
+                                call_stmt(
+                                    elem_destr,
+                                    [
+                                        Expr::new_arr_index(
+                                            arrow(mut_ptr_expr.clone(), "data"),
+                                            i_expr,
+                                        ),
+                                        n_expr,
+                                    ],
+                                )
+                            }));
                         }
-                        then_block =
-                            then_block.statement(call_stmt("free", [mut_ptr_expr.clone()]));
+                        then_block
+                            .stmts
+                            .push(call_stmt("free", [mut_ptr_expr.clone()]));
                         Block::new()
                             .statement(rc_immortal_check.clone())
                             .statement(ptr_stmt.clone())
                             .statement(old_rc_stmt)
                             .statement(Statement::If(
-                                IfBuilder::new_with_then(cond, then_block.build()).build(),
+                                IfBuilder::new_with_then(cond, then_block).build(),
                             ))
                             .build()
                     })
@@ -628,49 +618,30 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                                     ))),
                                     &mut block,
                                 );
-                                let i_expr = ident("i");
-                                block.stmts.push(Statement::For(
-                                    ForBuilder::new()
-                                        .init_decl(
-                                            VariableBuilder::new_with_str("i", size_t())
-                                                .value(Expr::Int(0))
-                                                .build(),
-                                        )
-                                        .cond(lt(i_expr.clone(), mag_expr.clone()))
-                                        .step(Expr::new_unary(i_expr.clone(), UnaryOp::Inc))
-                                        .body({
-                                            let lhs_expr = Expr::new_arr_index(
-                                                arrow(ptr_expr.clone(), "data"),
-                                                i_expr.clone(),
-                                            );
-                                            let i_cast_expr = Expr::new_cast(int, i_expr);
-                                            let assign_stmt = Statement::If(
-                                                IfBuilder::new(neg_expr)
-                                                    .then(
-                                                        Block::new()
-                                                            .statement(assign(
-                                                                lhs_expr.clone(),
-                                                                sub(
-                                                                    Expr::Int(-1),
-                                                                    i_cast_expr.clone(),
-                                                                ),
-                                                            ))
-                                                            .build(),
-                                                    )
-                                                    .other(
-                                                        Block::new()
-                                                            .statement(assign(
-                                                                lhs_expr,
-                                                                i_cast_expr,
-                                                            ))
-                                                            .build(),
-                                                    )
+                                block.stmts.push(counting_for(mag_expr.clone(), |i_expr| {
+                                    let lhs_expr = Expr::new_arr_index(
+                                        arrow(ptr_expr.clone(), "data"),
+                                        i_expr.clone(),
+                                    );
+                                    let i_cast_expr = Expr::new_cast(int, i_expr);
+                                    Statement::If(
+                                        IfBuilder::new(neg_expr)
+                                            .then(
+                                                Block::new()
+                                                    .statement(assign(
+                                                        lhs_expr.clone(),
+                                                        sub(Expr::Int(-1), i_cast_expr.clone()),
+                                                    ))
                                                     .build(),
-                                            );
-                                            Block::new().statement(assign_stmt).build()
-                                        })
-                                        .build(),
-                                ));
+                                            )
+                                            .other(
+                                                Block::new()
+                                                    .statement(assign(lhs_expr, i_cast_expr))
+                                                    .build(),
+                                            )
+                                            .build(),
+                                    )
+                                }));
                                 let var_expr = var(new_ident, out_entry.typ, None, ctx.block);
                                 block
                                     .stmts
@@ -905,18 +876,9 @@ fn pervasive_monadic_new_alloc(
                 ident("elem_out"),
             ));
 
-            block.stmts.push(Statement::For(
-                ForBuilder::new()
-                    .init_decl(
-                        VariableBuilder::new_with_str("i", size_t())
-                            .value(Expr::UInt(0))
-                            .build(),
-                    )
-                    .cond(lt(i_expr.clone(), len_expr))
-                    .step(Expr::new_unary(i_expr, UnaryOp::Inc))
-                    .body(for_block)
-                    .build(),
-            ));
+            block
+                .stmts
+                .push(counting_for(len_expr, |_| Statement::Block(for_block)));
 
             let var_expr = var(var_name, out_entry.typ, None, ctx.block);
             block
@@ -940,7 +902,7 @@ fn pervasive_monadic_new_alloc(
 
 mod utils {
     use tamago::{
-        AssignOp, BaseType, BinOp, Block, Expr, ForBuilder, Statement, Type, UnaryOp, Variable,
+        AssignOp, BaseType, BinOp, Block, Expr, ForBuilder, Statement, Type, UnaryOp,
         VariableBuilder,
     };
 
@@ -1015,5 +977,25 @@ mod utils {
         block
             .stmts
             .push(Statement::Expr(call("memcpy", [dest, src, n])));
+    }
+
+    pub fn counting_for(bound: Expr, body: impl FnOnce(Expr) -> Statement) -> Statement {
+        let i_expr = ident("i");
+        let body = match body(i_expr.clone()) {
+            Statement::Block(block) => block,
+            stmt => Block::new().statement(stmt).build(),
+        };
+        Statement::For(
+            ForBuilder::new()
+                .init_decl(
+                    VariableBuilder::new_with_str("i", size_t())
+                        .value(Expr::UInt(0))
+                        .build(),
+                )
+                .cond(lt(i_expr.clone(), bound))
+                .step(Expr::new_unary(i_expr, UnaryOp::Inc))
+                .body(body)
+                .build(),
+        )
     }
 }
