@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event.pull_request.draft == false
     name: Build (${{ matrix.system }})
     runs-on: ${{ matrix.runner }}
 
