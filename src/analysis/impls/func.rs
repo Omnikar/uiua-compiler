@@ -207,7 +207,11 @@ impl ValueInfo {
                     value,
                 } => types::ArrayInfo::Ranked {
                     element_type: add_substs(element_type.func_supertype()?),
-                    shape: value.shape.iter().copied().map(Into::into).collect(),
+                    shape: value
+                        .shape
+                        .iter()
+                        .map(|&ax| if ax == 1 { ax.into() } else { Expr::new_var() })
+                        .collect(),
                 },
                 types::ArrayInfo::Ranked {
                     element_type,
@@ -217,8 +221,8 @@ impl ValueInfo {
                     shape: shape
                         .iter()
                         .map(|ax| {
-                            // Replace all unknown axes with brand new variables
-                            if ax.as_const().is_some() {
+                            // Replace all non-fixed axes with brand new variables
+                            if let Some(1) = ax.as_const() {
                                 ax.clone()
                             } else {
                                 let var = Expr::new_var();
