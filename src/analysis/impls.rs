@@ -37,6 +37,7 @@ pub fn monadic_prim(prim: uir::Prim) -> Option<MonadicImplFn> {
             Pr::Len => am::length,
             Pr::Shape => am::shape,
             Pr::Range => am::range,
+            Pr::First => am::first,
             Pr::Rise => am::rise,
             Pr::Fall => am::fall,
             Pr::Classify => am::classify,

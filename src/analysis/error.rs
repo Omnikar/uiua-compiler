@@ -41,6 +41,8 @@ pub enum ErrorKind {
     IncompatibleTypes(&'static str, Rc<str>, Rc<str>),
     #[error("Incompatible shapes: {0} and {1}")]
     IncompatibleShapes(Rc<str>, Rc<str>),
+    #[error("Index {0} out of bounds for array of length {1}")]
+    IndexOutOfBounds(usize, usize),
 }
 
 pub trait Msg {
@@ -216,6 +218,7 @@ impl FancyError {
                     Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
                 ],
             ),
+            Ek::IndexOutOfBounds(..) => conv(&self.kind, "Index is out of bounds", [] as [&str; 0]),
         }
     }
 }

@@ -127,6 +127,55 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
     })))
 }
 
+pub fn first(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
+    match input_info {
+        V::Scalar(_) => Ok(input_info.clone()),
+        V::Array(array_info) => match &**array_info {
+            A::Known {
+                element_type,
+                value,
+            } => {
+                if value.shape[0] == 0 {
+                    ctx.error(ErrorKind::IndexOutOfBounds(0, 0))?
+                } else {
+                    Ok(if value.shape.len() == 1 {
+                        value.data[0].clone()
+                    } else {
+                        ValueInfo::Array(Box::new(A::Known {
+                            element_type: element_type.clone(),
+                            value: types::ArrayValue {
+                                shape: value.shape[1..].to_vec(),
+                                data: value.data[..value.shape[1..].iter().product()].to_vec(),
+                            },
+                        }))
+                    })
+                }
+            }
+            A::Ranked {
+                element_type,
+                shape,
+            } => {
+                if let Some(0) = shape[0].as_const() {
+                    ctx.error(ErrorKind::IndexOutOfBounds(0, 0))?
+                } else {
+                    Ok(if shape.len() == 1 {
+                        element_type.clone()
+                    } else {
+                        ValueInfo::Array(Box::new(A::Ranked {
+                            element_type: element_type.clone(),
+                            shape: shape[1..].to_vec(),
+                        }))
+                    })
+                }
+            }
+            A::Unranked { .. } => todo!(),
+        },
+        V::Map(_) => todo!(),
+        V::Struct(_) => todo!(),
+        V::Enum(_) => todo!(),
+    }
+}
+
 pub fn row_annotator(
     func_name: &'static str,
     input_info: &ValueInfo,
