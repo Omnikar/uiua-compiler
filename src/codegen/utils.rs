@@ -90,7 +90,11 @@ pub fn memcpy(dest: Expr, src: Expr, n: Expr, block: &mut Block) {
     block.stmts.push(call_stmt("memcpy", [dest, src, n]));
 }
 
-pub fn counting_for(bound: Expr, body: impl FnOnce(Expr) -> Statement) -> Statement {
+pub fn counting_for_with_init(
+    init: Expr,
+    bound: Expr,
+    body: impl FnOnce(Expr) -> Statement,
+) -> Statement {
     let i_expr = ident("i");
     let body = match body(i_expr.clone()) {
         Statement::Block(block) => block,
@@ -100,7 +104,7 @@ pub fn counting_for(bound: Expr, body: impl FnOnce(Expr) -> Statement) -> Statem
         ForBuilder::new()
             .init_decl(
                 VariableBuilder::new_with_str("i", size_t())
-                    .value(Expr::UInt(0))
+                    .value(init)
                     .build(),
             )
             .cond(lt(i_expr.clone(), bound))
@@ -108,6 +112,10 @@ pub fn counting_for(bound: Expr, body: impl FnOnce(Expr) -> Statement) -> Statem
             .body(body)
             .build(),
     )
+}
+
+pub fn counting_for(bound: Expr, body: impl FnOnce(Expr) -> Statement) -> Statement {
+    counting_for_with_init(Expr::Int(0), bound, body)
 }
 
 pub fn make_const(ty: Type) -> Type {

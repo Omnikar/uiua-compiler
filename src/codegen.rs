@@ -533,12 +533,14 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                     }
                 }
                 Node::Constant(value_info) => {
+                    let name = format!("val{}_0", node_idx.index());
                     var(
-                        format!("val{}_0", node_idx.index()),
+                        &name,
                         ctx.tmk(value_info).typ,
                         Some(constant(value_info, ctx.type_cache, ctx.scope)),
                         ctx.block,
                     );
+                    owned_vals.insert(name, (value_info, 1));
                 }
                 Node::FuncPrim(_) => todo!(),
                 Node::TirOp(_) => todo!(),
