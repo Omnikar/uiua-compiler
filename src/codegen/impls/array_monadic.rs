@@ -5,8 +5,8 @@ use crate::{
         CompileContext, ExceptionContext, constant,
         exception::ExceptionKind,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, dot, eq, lt, malloc, mul, size_t,
-            sub, var,
+            add, arrow, assign, call, call_stmt, counting_for, dot, eq, lt, malloc, memcpy, mul,
+            size_t, sub, var,
         },
     },
     tir::{self, ValueInfo, types},
@@ -201,30 +201,69 @@ pub fn first(
     match in_info {
         ValueInfo::Scalar(_) => ctx.block.stmts.push(assign(out_expr, in_expr)),
         ValueInfo::Array(in_array_info) => {
+            let exception_if = IfBuilder::new_with_then(
+                eq(
+                    Expr::new_arr_index(dot(in_expr.clone(), "dims"), Expr::UInt(0)),
+                    Expr::UInt(0),
+                ),
+                {
+                    ExceptionKind::IndexOob {
+                        index: Expr::UInt(0),
+                        len: Expr::UInt(0),
+                    }
+                    .at(&ctx.tir.spans[ex_ctx.span_i])
+                    .block(ex_ctx.return_status_expr.clone(), ctx, ex_ctx)
+                },
+            )
+            .build();
+            ctx.block.stmts.push(Statement::If(exception_if));
             if let ValueInfo::Array(out_array_info) = out_info {
-                println!("uh oh");
+                let out_rank = out_array_info.sym_shape().unwrap().len();
+                let out_entry = ctx.tmk(out_info);
+                let out_inner_entry = ctx.tget(&out_entry.inners[0]);
+                let out_scalar_entry = ctx.tget(&out_inner_entry.inners[0]);
+                let copy_count_expr = call(
+                    "elem_count",
+                    [
+                        add(dot(in_expr.clone(), "dims"), Expr::UInt(1)),
+                        Expr::UInt(out_rank as u64),
+                    ],
+                );
+                let ptr_expr = var(
+                    "new_ptr",
+                    Type::ptr(out_inner_entry.typ.clone()),
+                    Some(malloc(add(
+                        Expr::new_sizeof(out_inner_entry.typ),
+                        mul(
+                            Expr::new_sizeof(out_scalar_entry.typ.clone()),
+                            copy_count_expr.clone(),
+                        ),
+                    ))),
+                    ctx.block,
+                );
+                ctx.block.stmts.push(call_stmt(
+                    "atomic_init",
+                    [
+                        Expr::new_unary(arrow(ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
+                        Expr::UInt(1),
+                    ],
+                ));
+                memcpy(
+                    arrow(ptr_expr.clone(), "data"),
+                    arrow(dot(in_expr.clone(), "ptr"), "data"),
+                    mul(copy_count_expr, Expr::new_sizeof(out_scalar_entry.typ)),
+                    ctx.block,
+                );
+                ctx.block
+                    .stmts
+                    .push(assign(dot(out_expr.clone(), "ptr"), ptr_expr));
+                memcpy(
+                    dot(out_expr, "dims"),
+                    add(dot(in_expr, "dims"), Expr::UInt(1)),
+                    mul(Expr::UInt(out_rank as u64), Expr::new_sizeof(size_t())),
+                    ctx.block,
+                );
             } else {
-                let exception_if = IfBuilder::new_with_then(
-                    eq(
-                        Expr::new_arr_index(dot(in_expr.clone(), "dims"), Expr::UInt(0)),
-                        Expr::UInt(0),
-                    ),
-                    {
-                        ExceptionKind::IndexOob {
-                            index: Expr::UInt(0),
-                            len: Expr::UInt(0),
-                        }
-                        .at(&ctx.tir.spans[ex_ctx.span_i])
-                        .block(
-                            ex_ctx.return_status_expr.clone(),
-                            ctx,
-                            ex_ctx,
-                        )
-                    },
-                )
-                .build();
-                ctx.block.stmts.push(Statement::If(exception_if));
-
                 ctx.block.stmts.push(assign(
                     out_expr,
                     Expr::new_arr_index(arrow(dot(in_expr, "ptr"), "data"), Expr::UInt(0)),
