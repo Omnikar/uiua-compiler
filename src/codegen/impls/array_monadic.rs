@@ -140,14 +140,10 @@ pub fn range(
                         let i_cast_expr = cast(int, i_expr);
                         Statement::If(
                             IfBuilder::new(neg_expr)
-                                .then(
-                                    Block::new()
-                                        .statement(assign(
-                                            lhs_expr.clone(),
-                                            sub(Expr::Int(-1), i_cast_expr.clone()),
-                                        ))
-                                        .build(),
-                                )
+                                .statement_to_then(assign(
+                                    lhs_expr.clone(),
+                                    sub(Expr::Int(-1), i_cast_expr.clone()),
+                                ))
                                 .other(
                                     Block::new()
                                         .statement(assign(lhs_expr, i_cast_expr))
