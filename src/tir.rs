@@ -378,10 +378,6 @@ pub mod types {
             format!("{shape_s}array of {element_type_s}").into()
         }
 
-        #[expect(
-            clippy::too_many_lines,
-            reason = "This function is one big `match` expression that it doesn't seem can be split up very ergonomically."
-        )]
         pub fn supertype(&self, rhs: &Self) -> Option<Self> {
             match (self, rhs) {
                 (

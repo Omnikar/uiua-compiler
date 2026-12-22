@@ -149,7 +149,6 @@ fn try_match_shapes<'a>(
 }
 
 /// Must only be invoked after calling `try_match_shapes`
-#[expect(clippy::too_many_lines)]
 fn pervasive_dyadic_rec(
     lhs_info: &ValueInfo,
     rhs_info: &ValueInfo,
