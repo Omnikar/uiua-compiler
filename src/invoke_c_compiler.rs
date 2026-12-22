@@ -20,13 +20,13 @@ pub fn compile_c(
     let c_compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
     let mut cmd = Command::new(c_compiler)
         .stdin(Stdio::piped())
-        .arg("-lm")
         .arg("-I")
         .arg(tempdir.path())
         .args(c_files)
         .args(["-x", "c", "-"])
         .arg("-o")
         .arg(output_path)
+        .arg("-lm")
         .args(extra_args)
         .spawn()?;
 
