@@ -6,13 +6,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
     BaseType, BinOp, Block, DocComment, EncodingPrefix, Expr, Field, Function, GlobalStatement,
-    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Type,
-    TypeBuilder, UnaryOp, VariableBuilder,
+    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Switch,
+    Type, TypeBuilder, UnaryOp, VariableBuilder,
 };
 
 use crate::tir::{self, Node, Tir, ValueInfo, types};
 use utils::{arrow, assign, call, call_stmt, counting_for, dot, eq, ident, size_t, var};
 
+mod exception;
 mod utils;
 mod impls {
     pub mod pervasive_monadic;
@@ -42,6 +43,13 @@ impl CompileContext<'_> {
     fn tget(&mut self, name: &str) -> TypeCacheEntry {
         self.type_cache.get(name)
     }
+}
+
+struct ExceptionContext<'a, 'b> {
+    return_status_expr: &'a Expr,
+    exception_label: &'a str,
+    owned_vals: &'a HashMap<String, (&'b ValueInfo, u64)>,
+    span_i: usize,
 }
 
 pub fn tir_to_c(tir: &Tir) -> Scope {
@@ -86,6 +94,58 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
             tir,
         },
     );
+
+    let exception_if = IfBuilder::new(return_status_expr.clone())
+        .statement_to_then(Statement::Switch(
+            Switch::new(arrow(return_status_expr.clone(), "kind"))
+                .case(
+                    ident("INDEX_OOB"),
+                    Block::new()
+                        .statement(call_stmt(
+                            "printf",
+                            [
+                                Expr::new_str_lit(
+                                    EncodingPrefix::None,
+                                    "%s:%zu:%zu: Index %zu out of bounds for array of length %zu\n",
+                                ),
+                                arrow(return_status_expr.clone(), "source_file"),
+                                arrow(return_status_expr.clone(), "line"),
+                                arrow(return_status_expr.clone(), "col"),
+                                dot(
+                                    dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
+                                    "index",
+                                ),
+                                dot(
+                                    dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
+                                    "len",
+                                ),
+                            ],
+                        ))
+                        .statement(Statement::Return(Some(Expr::Int(1))))
+                        .build(),
+                )
+                .default(
+                    Block::new()
+                        .statement(call_stmt(
+                            "printf",
+                            [
+                                Expr::new_str_lit(
+                                    EncodingPrefix::None,
+                                    "%s:%zu:%zu: Runtime error\n",
+                                ),
+                                arrow(return_status_expr.clone(), "source_file"),
+                                arrow(return_status_expr.clone(), "line"),
+                                arrow(return_status_expr.clone(), "col"),
+                            ],
+                        ))
+                        .statement(Statement::Return(Some(Expr::Int(1))))
+                        .build(),
+                )
+                .build(),
+        ))
+        .build();
+    main_block.stmts.push(Statement::If(exception_if));
+
     for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs).rev() {
         if let ValueInfo::Array(array_info) = out_info
             && let Some(print_fn) = match array_info.element_type() {
@@ -498,7 +558,6 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
         .collect::<HashMap<String, (&ValueInfo, u64)>>();
 
     let exception_type = Type::raw("struct uiua_exception");
-    // TODO: Actually do stuff with this
     let return_status_expr = var(
         "return_status",
         Type::ptr(exception_type.clone()),
@@ -577,6 +636,12 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 out_info,
                 out_expr,
                 &mut ctx.with_block(&mut block),
+                ExceptionContext {
+                    return_status_expr: &return_status_expr,
+                    exception_label: &exception_label,
+                    owned_vals: &owned_vals,
+                    span_i: tir_func.spans[&node_idx],
+                },
             );
 
             ctx.block.stmts.push(Statement::Block(block));
@@ -635,7 +700,31 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                             Expr::new_unary(var, UnaryOp::AddrOf)
                         },
                     ));
-                    ctx.block.stmts.push(call_stmt(func_name, params));
+                    let call_return_status_expr = var(
+                        format!("return_status{}", node_idx.index()),
+                        Type::ptr(exception_type.clone()),
+                        Some(call(func_name, params)),
+                        ctx.block,
+                    );
+                    let exception_if = IfBuilder::new_with_then(call_return_status_expr.clone(), {
+                        let mut exception_block = Block::new().build();
+                        exception_block
+                            .stmts
+                            .push(assign(return_status_expr.clone(), call_return_status_expr));
+                        for (name, (info, n)) in &owned_vals {
+                            if let Some(destr) = ctx.tmk(info).destructor {
+                                exception_block
+                                    .stmts
+                                    .push(call_stmt(destr, [ident(name), Expr::UInt(*n)]));
+                            }
+                        }
+                        exception_block
+                            .stmts
+                            .push(Statement::GoTo(exception_label.clone()));
+                        exception_block
+                    })
+                    .build();
+                    ctx.block.stmts.push(Statement::If(exception_if));
                 }
             }
         }

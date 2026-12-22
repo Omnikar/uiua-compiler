@@ -2,16 +2,18 @@ use tamago::{BaseType, Block, Expr, IfBuilder, Statement, Type, UnaryOp};
 
 use crate::{
     codegen::{
-        CompileContext, constant,
+        CompileContext, ExceptionContext, constant,
+        exception::ExceptionKind,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, dot, lt, malloc, mul, size_t, sub,
-            var,
+            add, arrow, assign, call, call_stmt, counting_for, dot, eq, lt, malloc, mul, size_t,
+            sub, var,
         },
     },
     tir::{self, ValueInfo, types},
 };
 
-type ArrayMonadicImplFn = fn(&ValueInfo, Expr, &ValueInfo, Expr, &mut CompileContext);
+type ArrayMonadicImplFn =
+    fn(&ValueInfo, Expr, &ValueInfo, Expr, &mut CompileContext, ExceptionContext);
 pub fn get_impl(node: &tir::Node) -> Option<ArrayMonadicImplFn> {
     use tir::Node as N;
     use tir::Prim as P;
@@ -20,6 +22,7 @@ pub fn get_impl(node: &tir::Node) -> Option<ArrayMonadicImplFn> {
         N::FuncPrim(P::Prim(Pr::Len)) => len,
         N::FuncPrim(P::Prim(Pr::Shape)) => shape,
         N::FuncPrim(P::Prim(Pr::Range)) => range,
+        N::FuncPrim(P::Prim(Pr::First)) => first,
         _ => return None,
     })
 }
@@ -30,6 +33,7 @@ pub fn len(
     _out_info: &ValueInfo,
     out_expr: Expr,
     ctx: &mut CompileContext,
+    _ex_ctx: ExceptionContext,
 ) {
     match in_info {
         ValueInfo::Scalar(_) => ctx.block.stmts.push(assign(out_expr, Expr::Int(1))),
@@ -47,6 +51,7 @@ pub fn shape(
     out_info: &ValueInfo,
     out_expr: Expr,
     ctx: &mut CompileContext,
+    _ex_ctx: ExceptionContext,
 ) {
     let out_entry = ctx.tmk(out_info);
     let out_inner_entry = ctx.tget(&out_entry.inners[0]);
@@ -116,6 +121,7 @@ pub fn range(
     out_info: &ValueInfo,
     out_expr: Expr,
     ctx: &mut CompileContext,
+    _ex_ctx: ExceptionContext,
 ) {
     match in_info {
         ValueInfo::Scalar(scalar_info) => match scalar_info {
@@ -180,6 +186,51 @@ pub fn range(
             }
             _ => todo!(),
         },
+        _ => todo!(),
+    }
+}
+
+pub fn first(
+    in_info: &ValueInfo,
+    in_expr: Expr,
+    out_info: &ValueInfo,
+    out_expr: Expr,
+    ctx: &mut CompileContext,
+    ex_ctx: ExceptionContext,
+) {
+    match in_info {
+        ValueInfo::Scalar(_) => ctx.block.stmts.push(assign(out_expr, in_expr)),
+        ValueInfo::Array(in_array_info) => {
+            if let ValueInfo::Array(out_array_info) = out_info {
+                println!("uh oh");
+            } else {
+                let exception_if = IfBuilder::new_with_then(
+                    eq(
+                        Expr::new_arr_index(dot(in_expr.clone(), "dims"), Expr::UInt(0)),
+                        Expr::UInt(0),
+                    ),
+                    {
+                        ExceptionKind::IndexOob {
+                            index: Expr::UInt(0),
+                            len: Expr::UInt(0),
+                        }
+                        .at(&ctx.tir.spans[ex_ctx.span_i])
+                        .block(
+                            ex_ctx.return_status_expr.clone(),
+                            ctx,
+                            ex_ctx,
+                        )
+                    },
+                )
+                .build();
+                ctx.block.stmts.push(Statement::If(exception_if));
+
+                ctx.block.stmts.push(assign(
+                    out_expr,
+                    Expr::new_arr_index(arrow(dot(in_expr, "ptr"), "data"), Expr::UInt(0)),
+                ));
+            }
+        }
         _ => todo!(),
     }
 }
