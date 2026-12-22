@@ -5,8 +5,8 @@ use crate::{
         CompileContext, ExceptionContext, constant,
         exception::ExceptionKind,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, dot, eq, init_arr, lt, memcpy, mul,
-            size_t, sizeof, sub, var,
+            add, arrow, assign, call, call_stmt, counting_for, dot, eq, index, init_arr, lt,
+            memcpy, mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types},
@@ -37,10 +37,10 @@ pub fn len(
 ) {
     match in_info {
         ValueInfo::Scalar(_) => ctx.block.stmts.push(assign(out_expr, Expr::Int(1))),
-        ValueInfo::Array(_) => ctx.block.stmts.push(assign(
-            out_expr,
-            Expr::new_arr_index(dot(in_expr, "dims"), Expr::UInt(0)),
-        )),
+        ValueInfo::Array(_) => ctx
+            .block
+            .stmts
+            .push(assign(out_expr, index(dot(in_expr, "dims"), Expr::UInt(0)))),
         _ => todo!(),
     }
 }
@@ -87,15 +87,15 @@ pub fn shape(
                 .stmts
                 .push(counting_for(Expr::UInt(rank as u64), |i_expr| {
                     assign(
-                        Expr::new_arr_index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
-                        Expr::new_arr_index(dot(in_expr, "dims"), i_expr.clone()),
+                        index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
+                        index(dot(in_expr, "dims"), i_expr.clone()),
                     )
                 }));
             ctx.block
                 .stmts
                 .push(assign(dot(out_expr.clone(), "ptr"), ptr_expr));
             ctx.block.stmts.push(assign(
-                Expr::new_arr_index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
+                index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
                 Expr::UInt(rank as u64),
             ));
         }
@@ -136,8 +136,7 @@ pub fn range(
                 ctx.block
                     .stmts
                     .push(counting_for(mag_expr.clone(), |i_expr| {
-                        let lhs_expr =
-                            Expr::new_arr_index(arrow(ptr_expr.clone(), "data"), i_expr.clone());
+                        let lhs_expr = index(arrow(ptr_expr.clone(), "data"), i_expr.clone());
                         let i_cast_expr = Expr::new_cast(int, i_expr);
                         Statement::If(
                             IfBuilder::new(neg_expr)
@@ -161,7 +160,7 @@ pub fn range(
                     .stmts
                     .push(assign(dot(out_expr.clone(), "ptr"), ptr_expr));
                 ctx.block.stmts.push(assign(
-                    Expr::new_arr_index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
+                    index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
                     mag_expr,
                 ));
             }
@@ -184,7 +183,7 @@ pub fn first(
         ValueInfo::Array(in_array_info) => {
             let exception_if = IfBuilder::new_with_then(
                 eq(
-                    Expr::new_arr_index(dot(in_expr.clone(), "dims"), Expr::UInt(0)),
+                    index(dot(in_expr.clone(), "dims"), Expr::UInt(0)),
                     Expr::UInt(0),
                 ),
                 {
@@ -245,7 +244,7 @@ pub fn first(
                         call_stmt(
                             elem_retain,
                             [
-                                Expr::new_arr_index(arrow(dot(out_expr, "ptr"), "data"), i_expr),
+                                index(arrow(dot(out_expr, "ptr"), "data"), i_expr),
                                 Expr::UInt(1),
                             ],
                         )
@@ -255,7 +254,7 @@ pub fn first(
             } else {
                 ctx.block.stmts.push(assign(
                     out_expr.clone(),
-                    Expr::new_arr_index(arrow(dot(in_expr, "ptr"), "data"), Expr::UInt(0)),
+                    index(arrow(dot(in_expr, "ptr"), "data"), Expr::UInt(0)),
                 ));
 
                 if let Some(elem_retain) = ctx.tmk(out_info).retain {

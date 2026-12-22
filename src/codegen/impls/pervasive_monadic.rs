@@ -5,8 +5,8 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            arrow, assign, call, counting_for, dot, elem_count, gt, ident, init_arr, lt, memcpy,
-            mul, size_t, sizeof, sub, var,
+            arrow, assign, call, counting_for, dot, elem_count, gt, ident, index, init_arr, lt,
+            memcpy, mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types::ScalarInfo},
@@ -170,7 +170,7 @@ pub fn pervasive_monadic_new_alloc_impl(
             let elem_in_expr = var(
                 "elem_in",
                 in_elem_entry.typ,
-                Some(Expr::new_arr_index(
+                Some(index(
                     arrow(dot(input_expr.clone(), "ptr"), "data"),
                     i_expr.clone(),
                 )),
@@ -186,7 +186,7 @@ pub fn pervasive_monadic_new_alloc_impl(
                 &mut sub_ctx,
             );
             for_block.stmts.push(assign(
-                Expr::new_arr_index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
+                index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
                 ident("elem_out"),
             ));
 

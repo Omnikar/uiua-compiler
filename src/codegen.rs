@@ -8,7 +8,10 @@ use tamago::{
     TypeBuilder, UnaryOp, VariableBuilder,
 };
 
-use crate::tir::{self, Node, Tir, ValueInfo, types};
+use crate::{
+    codegen::utils::index,
+    tir::{self, Node, Tir, ValueInfo, types},
+};
 use utils::{
     addr, arrow, assign, call, call_stmt, constant, counting_for, dot, eq, ident, make_const,
     size_t, var,
@@ -353,10 +356,7 @@ impl TypeCache {
                                 call_stmt(
                                     elem_destr,
                                     [
-                                        Expr::new_arr_index(
-                                            arrow(mut_ptr_expr.clone(), "data"),
-                                            i_expr,
-                                        ),
+                                        index(arrow(mut_ptr_expr.clone(), "data"), i_expr),
                                         Expr::UInt(1),
                                     ],
                                 )

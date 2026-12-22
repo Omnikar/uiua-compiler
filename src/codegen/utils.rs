@@ -27,6 +27,10 @@ pub fn arrow(expr: Expr, field: impl ToString) -> Expr {
     Expr::new_ptr_mem_access(expr, field.to_string())
 }
 
+pub fn index(arr: Expr, idx: Expr) -> Expr {
+    Expr::new_arr_index(arr, idx)
+}
+
 pub fn addr(expr: Expr) -> Expr {
     Expr::new_unary(expr, UnaryOp::AddrOf)
 }
