@@ -1,5 +1,3 @@
-#![expect(clippy::too_many_lines, reason = "Codegen is very verbose")]
-
 use itertools::Itertools;
 use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
@@ -42,6 +40,19 @@ impl CompileContext<'_> {
 
     fn tget(&mut self, name: &str) -> TypeCacheEntry {
         self.type_cache.get(name)
+    }
+
+    fn invk_destrs<'a>(
+        &mut self,
+        owned_vals: impl IntoIterator<Item = (&'a String, &'a (&'a ValueInfo, u64))>,
+    ) {
+        for (name, (info, n)) in owned_vals {
+            if let Some(destr) = self.tmk(info).destructor {
+                self.block
+                    .stmts
+                    .push(call_stmt(destr, [ident(name), Expr::UInt(*n)]));
+            }
+        }
     }
 }
 
@@ -664,13 +675,8 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         exception_block
                             .stmts
                             .push(assign(return_status_expr.clone(), call_return_status_expr));
-                        for (name, (info, n)) in &owned_vals {
-                            if let Some(destr) = ctx.tmk(info).destructor {
-                                exception_block
-                                    .stmts
-                                    .push(call_stmt(destr, [ident(name), Expr::UInt(*n)]));
-                            }
-                        }
+                        ctx.with_block(&mut exception_block)
+                            .invk_destrs(&owned_vals);
                         exception_block
                             .stmts
                             .push(Statement::GoTo(exception_label.clone()));
@@ -715,13 +721,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
         }
     }
 
-    for (name, (info, owned_count)) in owned_vals {
-        if let Some(destr) = ctx.tmk(info).destructor {
-            ctx.block
-                .stmts
-                .push(call_stmt(destr, [ident(name), Expr::UInt(owned_count)]));
-        }
-    }
+    ctx.invk_destrs(&owned_vals);
 
     ctx.block.stmts.push(Statement::Label(exception_label));
 

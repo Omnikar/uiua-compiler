@@ -92,13 +92,7 @@ impl Exception {
                 Expr::new_cast(exception_type, self.expr()),
             ))
             .build();
-        for (name, (info, n)) in ex_ctx.owned_vals {
-            if let Some(destr) = ctx.tmk(info).destructor {
-                block
-                    .stmts
-                    .push(call_stmt(destr, [ident(name), Expr::UInt(*n)]));
-            }
-        }
+        ctx.with_block(&mut block).invk_destrs(ex_ctx.owned_vals);
         block
             .stmts
             .push(Statement::GoTo(ex_ctx.exception_label.to_owned()));
