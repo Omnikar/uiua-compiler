@@ -553,20 +553,15 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         .edges(node_idx)
                         .sorted_by_key(|e| e.weight().1)
                         .map(|e| format!("val{}_{}", e.target().index(), e.weight().0))
-                        .inspect(|ident| {
-                            let _ = owned_vals.remove(ident);
-                        })
+                        .inspect(|ident| deown_value(ident, &mut owned_vals))
                         .map(ident)
                         .collect_vec();
                     params.extend(called_func.meta.outputs.iter().enumerate().map(
                         |(out_i, out_info)| {
                             let typ = ctx.tmk(out_info).typ;
-                            let var = var(
-                                format!("val{}_{out_i}", node_idx.index()),
-                                typ,
-                                None,
-                                ctx.block,
-                            );
+                            let var_name = format!("val{}_{out_i}", node_idx.index());
+                            let var = var(&var_name, typ, None, ctx.block);
+                            owned_vals.insert(var_name, (out_info, 1));
                             addr(var)
                         },
                     ));
