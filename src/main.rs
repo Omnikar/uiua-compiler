@@ -13,8 +13,9 @@ mod tir;
 mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
-// mod codegen;
+/// Generation of C code
 mod codegen;
+/// Invocation of the system C compiler to produce a final binary
 mod invoke_c_compiler;
 
 #[cfg(feature = "lsp")]
@@ -292,9 +293,6 @@ fn run() -> Result<(), ProgramError> {
 }
 
 fn main() {
-    // codegen2::test();
-    // return;
-
     let Err(err) = run() else { return };
 
     match err {
