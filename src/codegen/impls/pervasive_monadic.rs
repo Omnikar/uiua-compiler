@@ -5,8 +5,8 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, dot, elem_count, gt, ident, lt,
-            malloc, memcpy, mul, size_t, sub, var,
+            add, addr, arrow, assign, call, call_stmt, counting_for, dot, elem_count, gt, ident,
+            lt, malloc, memcpy, mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types::ScalarInfo},
@@ -147,10 +147,7 @@ pub fn pervasive_monadic_new_alloc_impl(
 
             let input_expr = var("input", in_entry.typ.clone(), Some(input_expr), &mut block);
 
-            let rank = in_array_info
-                .sym_shape()
-                .expect("Unranked array reached codegen")
-                .len();
+            let rank = in_array_info.sym_shape().unwrap().len();
 
             let len_expr = elem_count(input_expr.clone(), rank, &mut block);
 
@@ -163,18 +160,15 @@ pub fn pervasive_monadic_new_alloc_impl(
                 "new_ptr",
                 Type::ptr(out_inner_entry.typ.clone()),
                 Some(malloc(add(
-                    Expr::new_sizeof(out_inner_entry.typ),
-                    mul(Expr::new_sizeof(out_elem_entry.typ), len_expr.clone()),
+                    sizeof(out_inner_entry.typ),
+                    mul(sizeof(out_elem_entry.typ), len_expr.clone()),
                 ))),
                 &mut block,
             );
 
             block.stmts.push(call_stmt(
                 "atomic_init",
-                [
-                    Expr::new_unary(arrow(new_ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
-                    Expr::UInt(1),
-                ],
+                [addr(arrow(new_ptr_expr.clone(), "rc")), Expr::UInt(1)],
             ));
 
             let i_expr = ident("i");
@@ -214,7 +208,7 @@ pub fn pervasive_monadic_new_alloc_impl(
             memcpy(
                 dot(var_expr.clone(), "dims"),
                 dot(input_expr, "dims"),
-                mul(Expr::new_sizeof(size_t()), Expr::UInt(rank as u64)),
+                mul(sizeof(size_t()), Expr::UInt(rank as u64)),
                 &mut block,
             );
             ctx.block.stmts.push(Statement::Block(block));

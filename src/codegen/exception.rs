@@ -2,7 +2,7 @@ use tamago::{Block, EncodingPrefix, Expr, IfBuilder, Statement, Switch, Type, Un
 
 use crate::codegen::{
     CompileContext, ExceptionContext,
-    utils::{arrow, assign, call_stmt, dot, ident, malloc},
+    utils::{arrow, assign, call_stmt, dot, ident, malloc, sizeof},
 };
 
 pub enum ExceptionKind {
@@ -85,7 +85,7 @@ impl Exception {
         let mut block = Block::new()
             .statement(assign(
                 return_status_expr.clone(),
-                malloc(Expr::new_sizeof(exception_type.clone())),
+                malloc(sizeof(exception_type.clone())),
             ))
             .statement(assign(
                 Expr::new_unary(return_status_expr, UnaryOp::Deref),

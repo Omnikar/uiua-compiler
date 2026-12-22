@@ -9,7 +9,10 @@ use tamago::{
 };
 
 use crate::tir::{self, Node, Tir, ValueInfo, types};
-use utils::{arrow, assign, call, call_stmt, counting_for, dot, eq, ident, size_t, var};
+use utils::{
+    addr, arrow, assign, call, call_stmt, constant, counting_for, dot, eq, ident, make_const,
+    size_t, var,
+};
 
 mod exception;
 mod utils;
@@ -169,26 +172,6 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
     scope
 }
 
-fn make_const(ty: Type) -> Type {
-    use tamago::TypeQualifier;
-    match ty {
-        Type::Base { base, mut quals } => {
-            quals.push(TypeQualifier::Const);
-            Type::Base { base, quals }
-        }
-        Type::Pointer { mut quals, to } => {
-            quals.push(TypeQualifier::Const);
-            Type::Pointer { quals, to }
-        }
-        Type::Array { size, of } => Type::Array {
-            size,
-            of: Box::new(make_const(*of)),
-        },
-        Type::Raw(s) => Type::Raw(format!("const {s}")),
-        t @ Type::Function { .. } => t,
-    }
-}
-
 #[derive(Clone)]
 struct TypeCacheEntry {
     name: Rc<str>,
@@ -239,10 +222,7 @@ impl TypeCache {
                 self.map[name].clone()
             }
             ValueInfo::Array(array_info) => {
-                let rank = array_info
-                    .sym_shape()
-                    .expect("Unranked array raeched codegen stage")
-                    .len();
+                let rank = array_info.sym_shape().unwrap().len();
                 let elem_entry = self.mk(array_info.element_type(), scope);
 
                 let type_name = format!("arr{rank}_{}", elem_entry.name);
@@ -298,8 +278,7 @@ impl TypeCache {
                     .global_stmts
                     .push(GlobalStatement::Struct(struc.clone()));
 
-                let rc_ptr_expr =
-                    Expr::new_unary(arrow(dot(ident("arr"), "ptr"), "rc"), UnaryOp::AddrOf);
+                let rc_ptr_expr = addr(arrow(dot(ident("arr"), "ptr"), "rc"));
                 let rc_immortal_expr = eq(
                     call(
                         "atomic_load_explicit",
@@ -338,10 +317,7 @@ impl TypeCache {
                             .value(call(
                                 "atomic_fetch_sub_explicit",
                                 [
-                                    Expr::new_unary(
-                                        arrow(mut_ptr_expr.clone(), "rc"),
-                                        UnaryOp::AddrOf,
-                                    ),
+                                    addr(arrow(mut_ptr_expr.clone(), "rc")),
                                     n_expr.clone(),
                                     ident("memory_order_acq_rel"),
                                 ],
@@ -400,7 +376,7 @@ impl TypeCache {
                         let rc_incr_stmt = call_stmt(
                             "atomic_fetch_add_explicit",
                             [
-                                Expr::new_unary(arrow(mut_ptr_expr, "rc"), UnaryOp::AddrOf),
+                                addr(arrow(mut_ptr_expr, "rc")),
                                 ident("n"),
                                 ident("memory_order_relaxed"),
                             ],
@@ -438,79 +414,6 @@ impl TypeCache {
 
     fn get(&self, name: &str) -> TypeCacheEntry {
         self.map[name].clone()
-    }
-}
-
-fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) -> Expr {
-    let typ = type_cache.mk(value, scope);
-
-    match value {
-        ValueInfo::Scalar(scalar) => match *scalar {
-            types::ScalarInfo::Bool(Some(b)) => Expr::Bool(b),
-            types::ScalarInfo::Int(Some(i), _) => Expr::Int(i),
-            types::ScalarInfo::Float(Some(f)) => Expr::Double(f),
-            types::ScalarInfo::Char(Some(c)) => Expr::UInt(u64::from(c)),
-            _ => panic!("Attempted to materialize indeterminate constant"),
-        },
-        ValueInfo::Array(array) => {
-            let types::ArrayInfo::Known {
-                value: types::ArrayValue { shape, data },
-                ..
-            } = &**array
-            else {
-                panic!("Attempted to materialize indeterminate constant")
-            };
-
-            let data_value = Expr::new_init_struct_designated(
-                ["rc", "data"].map(str::to_owned).to_vec(),
-                vec![
-                    ident("RC_IMMORTAL"),
-                    Expr::new_init_arr_in_order(
-                        data.iter()
-                            .map(|v| constant(v, type_cache, scope))
-                            .collect(),
-                    ),
-                ],
-            );
-
-            let mut data_n = 0;
-            for stmt in &scope.global_stmts {
-                if let GlobalStatement::Variable(v) = stmt
-                    && let Some(n_str) = v.name.strip_prefix("data")
-                    && let Ok(n) = n_str.parse::<u32>()
-                {
-                    data_n = data_n.max(n + 1);
-                }
-            }
-            let data_name = format!("data{data_n}");
-
-            let data_stmt = GlobalStatement::Variable(
-                VariableBuilder::new(
-                    data_name.clone(),
-                    make_const(type_cache.get(&typ.inners[0]).typ),
-                )
-                .value(data_value)
-                .make_static()
-                .build(),
-            );
-            scope.global_stmts.push(data_stmt);
-
-            Expr::new_cast(
-                typ.typ,
-                Expr::new_init_struct_designated(
-                    ["ptr", "dims"].map(str::to_owned).to_vec(),
-                    vec![
-                        Expr::new_unary(ident(data_name), UnaryOp::AddrOf),
-                        Expr::new_init_arr_in_order(
-                            shape.iter().map(|dim| Expr::UInt(*dim as u64)).collect(),
-                        ),
-                    ],
-                ),
-            )
-        }
-        ValueInfo::Map(_) => todo!(),
-        ValueInfo::Struct(_) => todo!(),
-        ValueInfo::Enum(_) => todo!(),
     }
 }
 
@@ -678,7 +581,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                                 None,
                                 ctx.block,
                             );
-                            Expr::new_unary(var, UnaryOp::AddrOf)
+                            addr(var)
                         },
                     ));
                     let call_return_status_expr = var(

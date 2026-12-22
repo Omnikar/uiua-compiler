@@ -1,12 +1,12 @@
-use tamago::{BaseType, Block, Expr, IfBuilder, Statement, Type, UnaryOp};
+use tamago::{BaseType, Block, Expr, IfBuilder, Statement, Type};
 
 use crate::{
     codegen::{
         CompileContext, ExceptionContext, constant,
         exception::ExceptionKind,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, dot, eq, lt, malloc, memcpy, mul,
-            size_t, sub, var,
+            add, addr, arrow, assign, call, call_stmt, counting_for, dot, eq, lt, malloc, memcpy,
+            mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types},
@@ -80,20 +80,14 @@ pub fn shape(
                 "new_ptr",
                 Type::ptr(out_inner_entry.typ.clone()),
                 Some(malloc(add(
-                    Expr::new_sizeof(out_inner_entry.typ),
-                    mul(
-                        Expr::new_sizeof(out_scalar_entry.typ),
-                        Expr::UInt(rank as u64),
-                    ),
+                    sizeof(out_inner_entry.typ),
+                    mul(sizeof(out_scalar_entry.typ), Expr::UInt(rank as u64)),
                 ))),
                 ctx.block,
             );
             ctx.block.stmts.push(call_stmt(
                 "atomic_init",
-                [
-                    Expr::new_unary(arrow(ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
-                    Expr::UInt(1),
-                ],
+                [addr(arrow(ptr_expr.clone(), "rc")), Expr::UInt(1)],
             ));
             ctx.block
                 .stmts
@@ -147,8 +141,8 @@ pub fn range(
                     "ptr",
                     Type::ptr(inner_type.clone()),
                     Some(malloc(add(
-                        Expr::new_sizeof(inner_type),
-                        mul(Expr::new_sizeof(int.clone()), mag_expr.clone()),
+                        sizeof(inner_type),
+                        mul(sizeof(int.clone()), mag_expr.clone()),
                     ))),
                     ctx.block,
                 );
@@ -233,9 +227,9 @@ pub fn first(
                     "new_ptr",
                     Type::ptr(out_inner_entry.typ.clone()),
                     Some(malloc(add(
-                        Expr::new_sizeof(out_inner_entry.typ),
+                        sizeof(out_inner_entry.typ),
                         mul(
-                            Expr::new_sizeof(out_scalar_entry.typ.clone()),
+                            sizeof(out_scalar_entry.typ.clone()),
                             copy_count_expr.clone(),
                         ),
                     ))),
@@ -243,15 +237,12 @@ pub fn first(
                 );
                 ctx.block.stmts.push(call_stmt(
                     "atomic_init",
-                    [
-                        Expr::new_unary(arrow(ptr_expr.clone(), "rc"), UnaryOp::AddrOf),
-                        Expr::UInt(1),
-                    ],
+                    [addr(arrow(ptr_expr.clone(), "rc")), Expr::UInt(1)],
                 ));
                 memcpy(
                     arrow(ptr_expr.clone(), "data"),
                     arrow(dot(in_expr.clone(), "ptr"), "data"),
-                    mul(copy_count_expr, Expr::new_sizeof(out_scalar_entry.typ)),
+                    mul(copy_count_expr, sizeof(out_scalar_entry.typ)),
                     ctx.block,
                 );
                 ctx.block
@@ -260,7 +251,7 @@ pub fn first(
                 memcpy(
                     dot(out_expr, "dims"),
                     add(dot(in_expr, "dims"), Expr::UInt(1)),
-                    mul(Expr::UInt(out_rank as u64), Expr::new_sizeof(size_t())),
+                    mul(Expr::UInt(out_rank as u64), sizeof(size_t())),
                     ctx.block,
                 );
             } else {
