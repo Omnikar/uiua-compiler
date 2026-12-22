@@ -5,8 +5,8 @@ use crate::{
         CompileContext, ExceptionContext, constant,
         exception::ExceptionKind,
         utils::{
-            add, arrow, assign, call, counting_for, dot, eq, init_arr, lt, malloc, memcpy, mul,
-            size_t, sizeof, sub, var,
+            add, arrow, assign, call, counting_for, dot, eq, init_arr, lt, memcpy, mul, size_t,
+            sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types},
@@ -131,15 +131,8 @@ pub fn range(
                     ctx.block,
                 );
                 let inner_type = ctx.tget(&out_entry.inners[0]).typ;
-                let ptr_expr = var(
-                    "ptr",
-                    Type::ptr(inner_type.clone()),
-                    Some(malloc(add(
-                        sizeof(inner_type),
-                        mul(sizeof(int.clone()), mag_expr.clone()),
-                    ))),
-                    ctx.block,
-                );
+                let ptr_expr =
+                    init_arr("ptr", inner_type, int.clone(), mag_expr.clone(), ctx.block);
                 ctx.block
                     .stmts
                     .push(counting_for(mag_expr.clone(), |i_expr| {
