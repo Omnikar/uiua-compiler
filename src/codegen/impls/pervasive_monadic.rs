@@ -52,7 +52,23 @@ pub fn get_scalar_func<'a>(
                         expr
                     }
                 }
-                ScalarInfo::Char(_) => todo!(),
+                ScalarInfo::Char(_) => tamago::Expr::new_ternary(
+                    Expr::new_binary(
+                        utils::gte(expr.clone(), Expr::Int(65)),
+                        BinOp::And,
+                        utils::lte(expr.clone(), Expr::Int(90)),
+                    ),
+                    Expr::Int(1),
+                    tamago::Expr::new_ternary(
+                        Expr::new_binary(
+                            utils::gte(expr.clone(), Expr::Int(97)),
+                            BinOp::And,
+                            utils::lte(expr, Expr::Int(122)),
+                        ),
+                        Expr::Int(-1),
+                        Expr::Int(0),
+                    ),
+                ),
             })
         }
         N::FuncPrim(P::Prim(Pr::Neg)) => {
