@@ -200,7 +200,7 @@ pub fn first(
 ) {
     match in_info {
         ValueInfo::Scalar(_) => ctx.block.stmts.push(assign(out_expr, in_expr)),
-        ValueInfo::Array(in_array_info) => {
+        ValueInfo::Array(_) => {
             let exception_if = IfBuilder::new_with_then(
                 eq(
                     Expr::new_arr_index(dot(in_expr.clone(), "dims"), Expr::UInt(0)),
