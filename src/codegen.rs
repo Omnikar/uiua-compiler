@@ -514,6 +514,7 @@ fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope) ->
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "I'll fix it eventually but whatever")]
 fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Vec<Expr>, Expr) {
     let mut owned_vals = tir_func
         .meta
@@ -590,15 +591,15 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let out_info = &tir_func.node_metas[&node_idx][0];
 
             let old_ident = format!("val{dep_node}_{dep_idx}");
-            let in_expr = ident(old_ident);
+            let in_expr = ident(old_ident.clone());
             let new_ident = format!("val{}_0", node_idx.index());
-            let out_expr = var(new_ident, ctx.tmk(out_info).typ, None, ctx.block);
+            let out_expr = var(new_ident.clone(), ctx.tmk(out_info).typ, None, ctx.block);
 
             let mut block = Block::new().build();
 
             func(
                 in_info,
-                in_expr,
+                in_expr.clone(),
                 out_info,
                 out_expr,
                 &mut ctx.with_block(&mut block),
@@ -611,6 +612,20 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             );
 
             ctx.block.stmts.push(Statement::Block(block));
+
+            if let Some(destr) = ctx.tmk(in_info).destructor {
+                ctx.block
+                    .stmts
+                    .push(call_stmt(destr, [in_expr, Expr::UInt(1)]));
+            }
+
+            if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
+                *n -= 1;
+                if *n == 0 {
+                    owned_vals.remove(&old_ident);
+                }
+            }
+            owned_vals.insert(new_ident, (out_info, 1));
         } else {
             let node = &tir_func.graph[node_idx];
             match node {
@@ -723,7 +738,11 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
         }
     }
 
-    ctx.invk_destrs(&owned_vals);
+    assert_eq!(
+        owned_vals.len(),
+        0,
+        "All values should be dropped or returned by now."
+    );
 
     ctx.block.stmts.push(Statement::Label(exception_label));
 

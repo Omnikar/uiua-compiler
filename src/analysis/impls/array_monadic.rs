@@ -48,7 +48,10 @@ pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, 
                         data: shape,
                     },
                 },
-                None => todo!(),
+                None => A::Ranked {
+                    element_type: V::INT,
+                    shape: vec![Expr::from(shape.len())],
+                },
             },
             _ => A::Ranked {
                 element_type: V::INT,
