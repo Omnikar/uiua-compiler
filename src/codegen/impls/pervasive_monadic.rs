@@ -1,12 +1,12 @@
 use petgraph::visit::EdgeRef;
-use tamago::{BinOp, Block, Expr, Scope, Statement, Type, UnaryOp};
+use tamago::{BinOp, Block, Expr, Scope, Statement, UnaryOp};
 
 use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            add, addr, arrow, assign, call, call_stmt, counting_for, dot, elem_count, gt, ident,
-            lt, malloc, memcpy, mul, size_t, sizeof, sub, var,
+            arrow, assign, call, counting_for, dot, elem_count, gt, ident, init_arr, lt, memcpy,
+            mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types::ScalarInfo},
@@ -156,20 +156,13 @@ pub fn pervasive_monadic_new_alloc_impl(
             let out_inner_entry = ctx.tget(&out_entry.inners[0]);
             let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
 
-            let new_ptr_expr = var(
+            let new_ptr_expr = init_arr(
                 "new_ptr",
-                Type::ptr(out_inner_entry.typ.clone()),
-                Some(malloc(add(
-                    sizeof(out_inner_entry.typ),
-                    mul(sizeof(out_elem_entry.typ), len_expr.clone()),
-                ))),
+                out_inner_entry.typ,
+                out_elem_entry.typ,
+                len_expr.clone(),
                 &mut block,
             );
-
-            block.stmts.push(call_stmt(
-                "atomic_init",
-                [addr(arrow(new_ptr_expr.clone(), "rc")), Expr::UInt(1)],
-            ));
 
             let i_expr = ident("i");
 

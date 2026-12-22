@@ -202,3 +202,26 @@ pub fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope
         ValueInfo::Enum(_) => todo!(),
     }
 }
+
+pub fn init_arr(
+    var_name: impl ToString,
+    inner_type: Type,
+    elem_type: Type,
+    len_expr: Expr,
+    block: &mut Block,
+) -> Expr {
+    let ptr_expr = var(
+        var_name,
+        Type::ptr(inner_type.clone()),
+        Some(malloc(add(
+            sizeof(inner_type),
+            mul(sizeof(elem_type), len_expr),
+        ))),
+        block,
+    );
+    block.stmts.push(call_stmt(
+        "atomic_init",
+        [addr(arrow(ptr_expr.clone(), "rc")), Expr::UInt(1)],
+    ));
+    ptr_expr
+}

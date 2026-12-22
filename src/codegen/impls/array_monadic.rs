@@ -5,8 +5,8 @@ use crate::{
         CompileContext, ExceptionContext, constant,
         exception::ExceptionKind,
         utils::{
-            add, addr, arrow, assign, call, call_stmt, counting_for, dot, eq, lt, malloc, memcpy,
-            mul, size_t, sizeof, sub, var,
+            add, arrow, assign, call, counting_for, dot, eq, init_arr, lt, malloc, memcpy, mul,
+            size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types},
@@ -55,7 +55,7 @@ pub fn shape(
 ) {
     let out_entry = ctx.tmk(out_info);
     let out_inner_entry = ctx.tget(&out_entry.inners[0]);
-    let out_scalar_entry = ctx.tget(&out_inner_entry.inners[0]);
+    let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
 
     match in_info {
         ValueInfo::Scalar(_) => {
@@ -76,19 +76,13 @@ pub fn shape(
         }
         ValueInfo::Array(array_info) => {
             let rank = array_info.sym_shape().unwrap().len();
-            let ptr_expr = var(
+            let ptr_expr = init_arr(
                 "new_ptr",
-                Type::ptr(out_inner_entry.typ.clone()),
-                Some(malloc(add(
-                    sizeof(out_inner_entry.typ),
-                    mul(sizeof(out_scalar_entry.typ), Expr::UInt(rank as u64)),
-                ))),
+                out_inner_entry.typ,
+                out_elem_entry.typ,
+                Expr::UInt(rank as u64),
                 ctx.block,
             );
-            ctx.block.stmts.push(call_stmt(
-                "atomic_init",
-                [addr(arrow(ptr_expr.clone(), "rc")), Expr::UInt(1)],
-            ));
             ctx.block
                 .stmts
                 .push(counting_for(Expr::UInt(rank as u64), |i_expr| {
@@ -215,7 +209,7 @@ pub fn first(
                 let out_rank = out_array_info.sym_shape().unwrap().len();
                 let out_entry = ctx.tmk(out_info);
                 let out_inner_entry = ctx.tget(&out_entry.inners[0]);
-                let out_scalar_entry = ctx.tget(&out_inner_entry.inners[0]);
+                let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
                 let copy_count_expr = call(
                     "elem_count",
                     [
@@ -223,26 +217,17 @@ pub fn first(
                         Expr::UInt(out_rank as u64),
                     ],
                 );
-                let ptr_expr = var(
+                let ptr_expr = init_arr(
                     "new_ptr",
-                    Type::ptr(out_inner_entry.typ.clone()),
-                    Some(malloc(add(
-                        sizeof(out_inner_entry.typ),
-                        mul(
-                            sizeof(out_scalar_entry.typ.clone()),
-                            copy_count_expr.clone(),
-                        ),
-                    ))),
+                    out_inner_entry.typ,
+                    out_elem_entry.typ.clone(),
+                    copy_count_expr.clone(),
                     ctx.block,
                 );
-                ctx.block.stmts.push(call_stmt(
-                    "atomic_init",
-                    [addr(arrow(ptr_expr.clone(), "rc")), Expr::UInt(1)],
-                ));
                 memcpy(
                     arrow(ptr_expr.clone(), "data"),
                     arrow(dot(in_expr.clone(), "ptr"), "data"),
-                    mul(copy_count_expr, sizeof(out_scalar_entry.typ)),
+                    mul(copy_count_expr, sizeof(out_elem_entry.typ)),
                     ctx.block,
                 );
                 ctx.block
