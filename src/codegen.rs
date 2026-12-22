@@ -556,12 +556,14 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         .inspect(|ident| deown_value(ident, &mut owned_vals))
                         .map(ident)
                         .collect_vec();
-                    params.extend(called_func.meta.outputs.iter().enumerate().map(
-                        |(out_i, out_info)| {
+                    let new_var_names = (0..called_func.meta.outputs.len())
+                        .into_iter()
+                        .map(|out_i| format!("val{}_{out_i}", node_idx.index()))
+                        .collect_vec();
+                    params.extend(called_func.meta.outputs.iter().zip(&new_var_names).map(
+                        |(out_info, var_name)| {
                             let typ = ctx.tmk(out_info).typ;
-                            let var_name = format!("val{}_{out_i}", node_idx.index());
-                            let var = var(&var_name, typ, None, ctx.block);
-                            owned_vals.insert(var_name, (out_info, 1));
+                            let var = var(var_name, typ, None, ctx.block);
                             addr(var)
                         },
                     ));
@@ -585,6 +587,9 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                     })
                     .build();
                     ctx.block.stmts.push(Statement::If(exception_if));
+                    for (out_info, var_name) in called_func.meta.outputs.iter().zip(new_var_names) {
+                        owned_vals.insert(var_name, (out_info, 1));
+                    }
                 }
             }
         }
