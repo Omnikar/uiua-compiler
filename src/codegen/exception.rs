@@ -108,8 +108,9 @@ pub fn exception_handler(return_status_expr: Expr) -> IfBuilder {
                     ident("INDEX_OOB"),
                     Block::new()
                         .statement(call_stmt(
-                            "printf",
+                            "fprintf",
                             [
+                                ident("stderr"),
                                 Expr::new_str_lit(
                                     EncodingPrefix::None,
                                     "%s:%zu:%zu: Index %zu out of bounds for array of length %zu\n",
@@ -133,8 +134,9 @@ pub fn exception_handler(return_status_expr: Expr) -> IfBuilder {
                 .default(
                     Block::new()
                         .statement(call_stmt(
-                            "printf",
+                            "fprintf",
                             [
+                                ident("stderr"),
                                 Expr::new_str_lit(
                                     EncodingPrefix::None,
                                     "%s:%zu:%zu: Runtime error\n",
