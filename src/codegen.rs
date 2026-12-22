@@ -357,7 +357,7 @@ impl TypeCache {
                                             arrow(mut_ptr_expr.clone(), "data"),
                                             i_expr,
                                         ),
-                                        n_expr,
+                                        Expr::UInt(1),
                                     ],
                                 )
                             }));
