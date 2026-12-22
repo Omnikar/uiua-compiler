@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
     BaseType, BinOp, Block, DocComment, EncodingPrefix, Expr, Field, Function, GlobalStatement,
-    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Switch,
-    Type, TypeBuilder, UnaryOp, VariableBuilder,
+    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Type,
+    TypeBuilder, UnaryOp, VariableBuilder,
 };
 
 use crate::tir::{self, Node, Tir, ValueInfo, types};
@@ -95,56 +95,9 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         },
     );
 
-    let exception_if = IfBuilder::new(return_status_expr.clone())
-        .statement_to_then(Statement::Switch(
-            Switch::new(arrow(return_status_expr.clone(), "kind"))
-                .case(
-                    ident("INDEX_OOB"),
-                    Block::new()
-                        .statement(call_stmt(
-                            "printf",
-                            [
-                                Expr::new_str_lit(
-                                    EncodingPrefix::None,
-                                    "%s:%zu:%zu: Index %zu out of bounds for array of length %zu\n",
-                                ),
-                                arrow(return_status_expr.clone(), "source_file"),
-                                arrow(return_status_expr.clone(), "line"),
-                                arrow(return_status_expr.clone(), "col"),
-                                dot(
-                                    dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
-                                    "index",
-                                ),
-                                dot(
-                                    dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
-                                    "len",
-                                ),
-                            ],
-                        ))
-                        .statement(Statement::Return(Some(Expr::Int(1))))
-                        .build(),
-                )
-                .default(
-                    Block::new()
-                        .statement(call_stmt(
-                            "printf",
-                            [
-                                Expr::new_str_lit(
-                                    EncodingPrefix::None,
-                                    "%s:%zu:%zu: Runtime error\n",
-                                ),
-                                arrow(return_status_expr.clone(), "source_file"),
-                                arrow(return_status_expr.clone(), "line"),
-                                arrow(return_status_expr.clone(), "col"),
-                            ],
-                        ))
-                        .statement(Statement::Return(Some(Expr::Int(1))))
-                        .build(),
-                )
-                .build(),
-        ))
-        .build();
-    main_block.stmts.push(Statement::If(exception_if));
+    main_block.stmts.push(Statement::If(
+        exception::exception_handler(return_status_expr).build(),
+    ));
 
     for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs).rev() {
         if let ValueInfo::Array(array_info) = out_info
