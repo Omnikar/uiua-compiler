@@ -156,7 +156,7 @@ pub fn pervasive_monadic_new_alloc_impl(
             let out_inner_entry = ctx.tget(&out_entry.inners[0]);
             let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
 
-            let new_ptr_expr = init_arr(
+            let ptr_expr = init_arr(
                 "new_ptr",
                 out_inner_entry.typ,
                 out_elem_entry.typ,
@@ -186,7 +186,7 @@ pub fn pervasive_monadic_new_alloc_impl(
                 &mut sub_ctx,
             );
             for_block.stmts.push(assign(
-                Expr::new_arr_index(arrow(new_ptr_expr.clone(), "data"), i_expr.clone()),
+                Expr::new_arr_index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
                 ident("elem_out"),
             ));
 
@@ -197,7 +197,7 @@ pub fn pervasive_monadic_new_alloc_impl(
             let var_expr = var(var_name, out_entry.typ, None, ctx.block);
             block
                 .stmts
-                .push(assign(dot(var_expr.clone(), "ptr"), new_ptr_expr));
+                .push(assign(dot(var_expr.clone(), "ptr"), ptr_expr));
             memcpy(
                 dot(var_expr.clone(), "dims"),
                 dot(input_expr, "dims"),
