@@ -31,6 +31,10 @@ pub fn index(arr: Expr, idx: Expr) -> Expr {
     Expr::new_arr_index(arr, idx)
 }
 
+pub fn cast(typ: Type, expr: Expr) -> Expr {
+    Expr::new_cast(typ, expr)
+}
+
 pub fn addr(expr: Expr) -> Expr {
     Expr::new_unary(expr, UnaryOp::AddrOf)
 }
@@ -196,7 +200,7 @@ pub fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope
             );
             scope.global_stmts.push(data_stmt);
 
-            Expr::new_cast(
+            cast(
                 typ.typ,
                 Expr::new_init_struct_designated(
                     ["ptr", "dims"].map(str::to_owned).to_vec(),

@@ -9,7 +9,7 @@ use tamago::{
 };
 
 use crate::{
-    codegen::utils::index,
+    codegen::utils::{cast, index},
     tir::{self, Node, Tir, ValueInfo, types},
 };
 use utils::{
@@ -307,7 +307,7 @@ impl TypeCache {
                 let mut_ptr_typ = Type::ptr(inner_entry.typ.clone());
                 let ptr_stmt = Statement::Variable(
                     VariableBuilder::new_with_str("ptr", mut_ptr_typ.clone())
-                        .value(Expr::new_cast(mut_ptr_typ, dot(ident("arr"), "ptr")))
+                        .value(cast(mut_ptr_typ, dot(ident("arr"), "ptr")))
                         .build(),
                 );
                 let mut_ptr_expr = ident("ptr");

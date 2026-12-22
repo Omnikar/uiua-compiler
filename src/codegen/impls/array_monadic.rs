@@ -5,7 +5,7 @@ use crate::{
         CompileContext, ExceptionContext, constant,
         exception::ExceptionKind,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, dot, eq, index, init_arr, lt,
+            add, arrow, assign, call, call_stmt, cast, counting_for, dot, eq, index, init_arr, lt,
             memcpy, mul, size_t, sizeof, sub, var,
         },
     },
@@ -121,7 +121,7 @@ pub fn range(
                 let mag_expr = var(
                     "mag",
                     int.clone(),
-                    Some(Expr::new_cast(size_t(), call("imaxabs", [in_expr.clone()]))),
+                    Some(cast(size_t(), call("imaxabs", [in_expr.clone()]))),
                     ctx.block,
                 );
                 let neg_expr = var(
@@ -137,7 +137,7 @@ pub fn range(
                     .stmts
                     .push(counting_for(mag_expr.clone(), |i_expr| {
                         let lhs_expr = index(arrow(ptr_expr.clone(), "data"), i_expr.clone());
-                        let i_cast_expr = Expr::new_cast(int, i_expr);
+                        let i_cast_expr = cast(int, i_expr);
                         Statement::If(
                             IfBuilder::new(neg_expr)
                                 .then(

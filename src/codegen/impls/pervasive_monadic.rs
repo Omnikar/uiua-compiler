@@ -5,8 +5,8 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            arrow, assign, call, counting_for, dot, elem_count, gt, ident, index, init_arr, lt,
-            memcpy, mul, size_t, sizeof, sub, var,
+            arrow, assign, call, cast, counting_for, dot, elem_count, gt, ident, index, init_arr,
+            lt, memcpy, mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types::ScalarInfo},
@@ -29,7 +29,7 @@ pub fn get_scalar_func<'a>(
     Some(match node {
         N::TirOp(tir::TirOp::CastNum { to, .. }) => {
             let out_entry = type_cache.mk(&ValueInfo::Scalar(*to), scope);
-            Box::new(move |expr| Expr::new_cast(out_entry.typ.clone(), expr))
+            Box::new(move |expr| cast(out_entry.typ.clone(), expr))
         }
         N::FuncPrim(P::Prim(Pr::Not)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
@@ -47,7 +47,7 @@ pub fn get_scalar_func<'a>(
                 t @ (ScalarInfo::Int(..) | ScalarInfo::Float(_)) => {
                     let expr = sub(gt(expr.clone(), Expr::Int(0)), lt(expr, Expr::Int(0)));
                     if let ScalarInfo::Float(_) = t {
-                        Expr::new_cast(out_type.clone(), expr)
+                        cast(out_type.clone(), expr)
                     } else {
                         expr
                     }
@@ -103,7 +103,7 @@ pub fn get_scalar_func<'a>(
             };
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) | ScalarInfo::Int(..) => expr,
-                ScalarInfo::Float(_) => Expr::new_cast(out_type.clone(), call(func_name, [expr])),
+                ScalarInfo::Float(_) => cast(out_type.clone(), call(func_name, [expr])),
                 ScalarInfo::Char(_) => todo!(),
             })
         }
