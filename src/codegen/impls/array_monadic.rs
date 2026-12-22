@@ -5,8 +5,8 @@ use crate::{
         CompileContext, ExceptionContext, constant,
         exception::ExceptionKind,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, counting_for_with_init, dot,
-            elem_count, eq, init_arr, lt, memcpy, mul, size_t, sizeof, sub, var,
+            add, arrow, assign, call, call_stmt, counting_for, dot, eq, init_arr, lt, memcpy, mul,
+            size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types},
@@ -199,16 +199,13 @@ pub fn first(
             .build();
             ctx.block.stmts.push(Statement::If(exception_if));
 
-            let row_len_expr: Expr;
-            let out_elem_entry;
-
             let in_rank = in_array_info.sym_shape().unwrap().len();
             if in_rank > 1 {
                 let out_rank = in_rank - 1;
                 let out_entry = ctx.tmk(out_info);
                 let out_inner_entry = ctx.tget(&out_entry.inners[0]);
-                out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
-                row_len_expr = var(
+                let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
+                let row_len_expr = var(
                     "row_len",
                     size_t(),
                     Some(call(
@@ -237,35 +234,34 @@ pub fn first(
                     .stmts
                     .push(assign(dot(out_expr.clone(), "ptr"), ptr_expr));
                 memcpy(
-                    dot(out_expr, "dims"),
-                    add(dot(in_expr.clone(), "dims"), Expr::UInt(1)),
+                    dot(out_expr.clone(), "dims"),
+                    add(dot(in_expr, "dims"), Expr::UInt(1)),
                     mul(Expr::UInt(out_rank as u64), sizeof(size_t())),
                     ctx.block,
                 );
-            } else {
-                row_len_expr = Expr::Int(1);
-                out_elem_entry = ctx.tmk(out_info);
-                ctx.block.stmts.push(assign(
-                    out_expr,
-                    Expr::new_arr_index(arrow(dot(in_expr.clone(), "ptr"), "data"), Expr::UInt(0)),
-                ));
-            }
 
-            if let Some(elem_destr) = out_elem_entry.destructor {
-                let for_stmt = counting_for_with_init(
-                    row_len_expr,
-                    elem_count(in_expr.clone(), in_rank, ctx.block),
-                    |i_expr| {
+                if let Some(elem_retain) = out_elem_entry.retain {
+                    let for_stmt = counting_for(row_len_expr, |i_expr| {
                         call_stmt(
-                            elem_destr.clone(),
+                            elem_retain,
                             [
-                                Expr::new_arr_index(arrow(dot(in_expr, "ptr"), "data"), i_expr),
+                                Expr::new_arr_index(arrow(dot(out_expr, "ptr"), "data"), i_expr),
                                 Expr::UInt(1),
                             ],
                         )
-                    },
-                );
-                ctx.block.stmts.push(for_stmt);
+                    });
+                    ctx.block.stmts.push(for_stmt);
+                }
+            } else {
+                ctx.block.stmts.push(assign(
+                    out_expr.clone(),
+                    Expr::new_arr_index(arrow(dot(in_expr, "ptr"), "data"), Expr::UInt(0)),
+                ));
+
+                if let Some(elem_retain) = ctx.tmk(out_info).retain {
+                    let for_stmt = call_stmt(elem_retain, [out_expr, Expr::UInt(1)]);
+                    ctx.block.stmts.push(for_stmt);
+                }
             }
         }
         _ => todo!(),
