@@ -115,12 +115,55 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
             },
             _ => ctx.error(ErrorKind::ExpectedInteger("range", input_info.type_name()))?,
         },
-        // TODO: Multidim range
-        V::Array(array) => match &**array {
-            A::Known { .. } => todo!(),
-            A::Ranked { .. } => todo!(),
-            A::Unranked { .. } => ctx.error(ErrorKind::Unranked("range"))?,
-        },
+        V::Array(array) => {
+            let Some(sym_shape) = array.sym_shape() else {
+                ctx.error(ErrorKind::Unranked("range"))?
+            };
+            if sym_shape.len() != 1 {
+                ctx.error(ErrorKind::UnexpectedRank("range", sym_shape.len(), 1))?;
+            }
+            match array.element_type() {
+                V::Scalar(S::Bool(_) | S::Int(_, false)) => {}
+                _ => ctx.error(ErrorKind::ExpectedInteger("range", input_info.type_name()))?,
+            }
+            match &**array {
+                A::Known {
+                    element_type,
+                    value,
+                } => A::Ranked {
+                    element_type: element_type.clone(),
+                    shape: value
+                        .data
+                        .iter()
+                        .map(|x| match x.scalar_type().unwrap() {
+                            S::Bool(Some(b)) => isize::from(b),
+                            S::Int(Some(int), false) => isize::try_from(int).unwrap(),
+                            _ => unreachable!(),
+                        })
+                        .map(Expr::from)
+                        .chain([value.data.len().into()])
+                        .collect(),
+                },
+                A::Ranked {
+                    element_type,
+                    shape,
+                } => match shape[0].as_const() {
+                    Some(len) => A::Ranked {
+                        element_type: element_type.clone(),
+                        shape: (0..len)
+                            .map(|_| Expr::new_var())
+                            .chain([Expr::from(len)])
+                            .collect(),
+                    },
+                    None => A::Unranked {
+                        element_type: element_type.clone(),
+                        shape_prefix: vec![Expr::new_var()],
+                        shape_suffix: vec![Expr::new_var()],
+                    },
+                },
+                _ => unreachable!(),
+            }
+        }
         V::Map(_) => todo!(),
         V::Struct(_) => todo!(),
         V::Enum(_) => todo!(),

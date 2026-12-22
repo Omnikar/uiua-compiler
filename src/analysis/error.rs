@@ -193,12 +193,12 @@ impl FancyError {
                 &self.kind,
                 move |c| {
                     format!(
-                        "{} expected an input of rank {}",
+                        "{} expected a {} input",
                         capitalize(name).fg(c),
-                        expected.to_string().fg(c)
+                        format!("rank {expected}").fg(c)
                     )
                 },
-                [move |c| format!("Rank {} produced here", found.to_string().fg(c))],
+                [move |c| format!("{} produced here", format!("Rank {found}").fg(c))],
             ),
             Ek::IncompatibleTypes(name, left, right) => conv(
                 &self.kind,
