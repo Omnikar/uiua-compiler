@@ -32,7 +32,13 @@ pub fn compile_c(
     let mut stdin = cmd.stdin.as_ref().unwrap();
     write!(stdin, "{text}")?;
 
-    cmd.wait()?;
+    let exit_status = cmd.wait()?;
 
-    Ok(())
+    if exit_status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "C compiler exited with status {exit_status}"
+        )))
+    }
 }
