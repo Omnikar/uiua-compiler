@@ -45,6 +45,14 @@ impl CompileContext<'_> {
         self.type_cache.get(name)
     }
 
+    fn invk_destr(&mut self, expr: Expr, info: &ValueInfo, n: u64) {
+        if let Some(destr) = self.tmk(info).destructor {
+            self.block
+                .stmts
+                .push(call_stmt(destr, [expr, Expr::UInt(n)]));
+        }
+    }
+
     fn invk_destrs<'a>(
         &mut self,
         owned_vals: impl IntoIterator<Item = (&'a String, &'a (&'a ValueInfo, u64))>,
@@ -417,7 +425,6 @@ impl TypeCache {
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "I'll fix it eventually but whatever")]
 fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Vec<Expr>, Expr) {
     let mut owned_vals = tir_func
         .meta
@@ -473,18 +480,8 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 ctx,
             );
 
-            if let Some(destr) = ctx.tmk(in_info).destructor {
-                ctx.block
-                    .stmts
-                    .push(call_stmt(destr, [in_expr, Expr::UInt(1)]));
-            }
-
-            if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
-                *n -= 1;
-                if *n == 0 {
-                    owned_vals.remove(&old_ident);
-                }
-            }
+            ctx.invk_destr(in_expr, in_info, 1);
+            deown_value(old_ident, &mut owned_vals);
             owned_vals.insert(new_ident, (out_info, 1));
         } else if let Some(func) = impls::array_monadic::get_impl(&tir_func.graph[node_idx]) {
             let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
@@ -516,18 +513,8 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
 
             ctx.block.stmts.push(Statement::Block(block));
 
-            if let Some(destr) = ctx.tmk(in_info).destructor {
-                ctx.block
-                    .stmts
-                    .push(call_stmt(destr, [in_expr, Expr::UInt(1)]));
-            }
-
-            if let Some((_, n)) = owned_vals.get_mut(&old_ident) {
-                *n -= 1;
-                if *n == 0 {
-                    owned_vals.remove(&old_ident);
-                }
-            }
+            ctx.invk_destr(in_expr, in_info, 1);
+            deown_value(old_ident, &mut owned_vals);
             owned_vals.insert(new_ident, (out_info, 1));
         } else {
             let node = &tir_func.graph[node_idx];
@@ -541,14 +528,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                     {
                         let val_name =
                             format!("val{}_{}", dep_edge.target().index(), dep_edge.weight().0);
-
-                        if let Some((_, n)) = owned_vals.get_mut(&val_name) {
-                            *n -= 1;
-                            if *n == 0 {
-                                owned_vals.remove(&val_name);
-                            }
-                        }
-
+                        deown_value(&val_name, &mut owned_vals);
                         output_exprs.push(ident(val_name));
                     }
                 }
@@ -570,7 +550,11 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         .graph
                         .edges(node_idx)
                         .sorted_by_key(|e| e.weight().1)
-                        .map(|e| ident(format!("val{}_{}", e.target().index(), e.weight().0)))
+                        .map(|e| format!("val{}_{}", e.target().index(), e.weight().0))
+                        .inspect(|ident| {
+                            let _ = owned_vals.remove(ident);
+                        })
+                        .map(ident)
                         .collect_vec();
                     params.extend(called_func.meta.outputs.iter().enumerate().map(
                         |(out_i, out_info)| {
@@ -705,4 +689,14 @@ fn translate_binding(binding_idx: usize, tir: &Tir, scope: &mut Scope, type_cach
         .build();
 
     scope.global_stmts.push(GlobalStatement::Function(func));
+}
+
+fn deown_value(name: impl AsRef<str>, owned_vals: &mut HashMap<String, (&ValueInfo, u64)>) {
+    let name = name.as_ref();
+    if let Some((_, n)) = owned_vals.get_mut(name) {
+        *n -= 1;
+        if *n == 0 {
+            owned_vals.remove(name);
+        }
+    }
 }
