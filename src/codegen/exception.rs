@@ -126,7 +126,7 @@ pub fn exception_handler(return_status_expr: Expr) -> IfBuilder {
                             ),
                         ],
                     ))
-                    .statement(Statement::Return(Some(Expr::Int(1))))
+                    .statement(Statement::Break)
                     .build(),
             )
             .default(
@@ -140,7 +140,7 @@ pub fn exception_handler(return_status_expr: Expr) -> IfBuilder {
                             arrow(return_status_expr.clone(), "col"),
                         ],
                     ))
-                    .statement(Statement::Return(Some(Expr::Int(1))))
+                    .statement(Statement::Break)
                     .build(),
             )
             .build(),

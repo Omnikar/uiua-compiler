@@ -107,7 +107,9 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
     );
 
     main_block.stmts.push(Statement::If(
-        exception::exception_handler(return_status_expr).build(),
+        exception::exception_handler(return_status_expr)
+            .statement_to_then(Statement::Return(Some(Expr::Int(1))))
+            .build(),
     ));
 
     for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs).rev() {
