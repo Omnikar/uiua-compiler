@@ -652,12 +652,21 @@ fn translate_binding(binding_idx: usize, tir: &Tir, scope: &mut Scope, type_cach
             tir,
         },
     );
+
+    let mut return_block = Block::new().build();
     for (out_i, out_expr) in out_exprs.into_iter().enumerate() {
-        block.stmts.push(assign(
+        return_block.stmts.push(assign(
             Expr::new_unary(ident(format!("out{out_i}")), UnaryOp::Deref),
             out_expr,
         ));
     }
+    block.stmts.push(Statement::If(
+        IfBuilder::new_with_then(
+            Expr::new_unary(return_status_expr.clone(), UnaryOp::LogicNeg),
+            return_block,
+        )
+        .build(),
+    ));
 
     block
         .stmts
