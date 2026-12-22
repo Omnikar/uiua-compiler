@@ -609,18 +609,17 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             }
             let out_info = &tir_func.node_metas[&node_idx][out_i];
             let entry = ctx.tmk(out_info);
+            let out_name = format!("val{}_{out_i}", node_idx.index());
             if let Some((f, n)) = if usage_count == 0 {
+                deown_value(&out_name, &mut owned_vals);
                 entry.destructor.map(|destr| (destr, 1))
             } else {
+                owned_vals.get_mut(&out_name).unwrap().1 += usage_count - 1;
                 entry.retain.map(|retain| (retain, usage_count - 1))
             } {
-                ctx.block.stmts.push(call_stmt(
-                    f,
-                    [
-                        ident(format!("val{}_{out_i}", node_idx.index())),
-                        Expr::UInt(n),
-                    ],
-                ));
+                ctx.block
+                    .stmts
+                    .push(call_stmt(f, [ident(out_name), Expr::UInt(n)]));
             }
         }
     }
