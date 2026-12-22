@@ -181,7 +181,7 @@ pub fn first(
 ) {
     match in_info {
         ValueInfo::Scalar(_) => ctx.block.stmts.push(assign(out_expr, in_expr)),
-        ValueInfo::Array(_) => {
+        ValueInfo::Array(in_array_info) => {
             let exception_if = IfBuilder::new_with_then(
                 eq(
                     Expr::new_arr_index(dot(in_expr.clone(), "dims"), Expr::UInt(0)),
@@ -198,8 +198,9 @@ pub fn first(
             )
             .build();
             ctx.block.stmts.push(Statement::If(exception_if));
-            if let ValueInfo::Array(out_array_info) = out_info {
-                let out_rank = out_array_info.sym_shape().unwrap().len();
+            let in_rank = in_array_info.sym_shape().unwrap().len();
+            if in_rank > 1 {
+                let out_rank = in_rank - 1;
                 let out_entry = ctx.tmk(out_info);
                 let out_inner_entry = ctx.tget(&out_entry.inners[0]);
                 let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
