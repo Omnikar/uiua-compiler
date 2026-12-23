@@ -349,11 +349,10 @@ void print_arr_char(
         printf("\n");
       }
     }
+    printf("  \"");
+    print_utf32(&data[i], last);
     printf("\"");
-    print_utf32(data, len);
-    printf("\"");
-    printf("\n");
   }
-  
+  printf("\n");
   printf("╰─\n");
 }
