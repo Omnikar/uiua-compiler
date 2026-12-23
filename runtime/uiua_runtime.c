@@ -266,24 +266,24 @@ static inline uint8_t utf32_to_utf8_size(uint32_t in) {
 }
 uint8_t* utf32_to_utf8_list(const uint32_t* in, size_t in_len, size_t* out_len) {
   uint8_t* out = malloc(in_len * sizeof(uint8_t));
-  size_t pass1_idx = 0;
-  while (pass1_idx < in_len && in[pass1_idx] < 0x80) {
-    out[pass1_idx] = in[pass1_idx];
-    pass1_idx++;
+  size_t idx = 0;
+  while (idx < in_len && in[idx] < 0x80) {
+    out[idx] = in[idx];
+    idx++;
   }
-  size_t pass3_idx = pass1_idx;
-  if (pass1_idx < in_len){
+  size_t utf8_idx = idx;
+  if (idx < in_len){
     size_t len_rem = 0;
-    for (size_t pass2_idx = pass1_idx; pass2_idx < in_len; pass2_idx++) {
-      len_rem += utf32_to_utf8_size(in[pass2_idx]);
+    for (size_t len_count_idx = idx; len_count_idx < in_len; len_count_idx++) {
+      len_rem += utf32_to_utf8_size(in[len_count_idx]);
     }
-    out = realloc(out, pass1_idx + len_rem * sizeof(uint8_t));
-    while (pass1_idx < in_len){
-      pass3_idx += utf32_to_utf8_bytes(in[pass1_idx], &out[pass3_idx]);
-      pass1_idx++;
+    out = realloc(out, idx + len_rem * sizeof(uint8_t));
+    while (idx < in_len){
+      utf8_idx += utf32_to_utf8_bytes(in[idx], &out[utf8_idx]);
+      idx++;
     }
   }
-  *out_len = pass3_idx;
+  *out_len = utf8_idx;
   return out;
 }
 void print_utf32(const uint32_t* in, size_t in_len) {
