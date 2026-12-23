@@ -502,7 +502,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
             let dep_node = dep_edge.target().index();
             let dep_idx = dep_edge.weight().0;
-            let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+            let in_info = &tir_func.node_metas[&dep_edge.target()][dep_idx];
             let out_info = &tir_func.node_metas[&node_idx][0];
 
             let old_ident = format!("val{dep_node}_{dep_idx}");
@@ -525,7 +525,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
             let dep_node = dep_edge.target().index();
             let dep_idx = dep_edge.weight().0;
-            let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+            let in_info = &tir_func.node_metas[&dep_edge.target()][dep_idx];
             let out_info = &tir_func.node_metas[&node_idx][0];
 
             let old_ident = format!("val{dep_node}_{dep_idx}");
@@ -632,15 +632,12 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             }
         }
 
-        let mut usage_counts = Vec::new();
+        let mut usage_counts = vec![0; tir_func.node_metas[&node_idx].len()];
         for edge in tir_func
             .graph
             .edges_directed(node_idx, petgraph::Direction::Incoming)
         {
             let out_i = edge.weight().0;
-            if usage_counts.len() <= out_i {
-                usage_counts.resize(out_i + 1, 0);
-            }
             usage_counts[out_i] += 1;
         }
         for (out_i, usage_count) in usage_counts.into_iter().enumerate() {
