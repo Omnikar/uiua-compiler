@@ -5,8 +5,8 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            arrow, assign, call, cast, counting_for, dot, elem_count, gt, ident, index, init_arr,
-            lt, memcpy, mul, size_t, sizeof, sub, var,
+            arrow, assign, call, cast, counting_for, dot, elem_count, gt, gte, ident, index,
+            init_arr, lt, lte, memcpy, mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types::ScalarInfo},
@@ -54,16 +54,16 @@ pub fn get_scalar_func<'a>(
                 }
                 ScalarInfo::Char(_) => tamago::Expr::new_ternary(
                     Expr::new_binary(
-                        utils::gte(expr.clone(), Expr::Int(65)),
+                        gte(expr.clone(), Expr::Int(65)),
                         BinOp::And,
-                        utils::lte(expr.clone(), Expr::Int(90)),
+                        lte(expr.clone(), Expr::Int(90)),
                     ),
                     Expr::Int(1),
                     tamago::Expr::new_ternary(
                         Expr::new_binary(
-                            utils::gte(expr.clone(), Expr::Int(97)),
+                            gte(expr.clone(), Expr::Int(97)),
                             BinOp::And,
-                            utils::lte(expr, Expr::Int(122)),
+                            lte(expr, Expr::Int(122)),
                         ),
                         Expr::Int(-1),
                         Expr::Int(0),
