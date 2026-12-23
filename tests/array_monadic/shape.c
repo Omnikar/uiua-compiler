@@ -1,0 +1,46 @@
+#include "../decls.h"
+
+void test_output(void* ptr) {
+    static int STATE = 0;
+
+    struct arr1_int shape = *(struct arr1_int*)ptr;
+    size_t rank = shape.dims[0];
+
+    switch (STATE) {
+        case 0: {
+            assert(rank == 0);
+            break;
+        }
+        case 1: {
+            assert(rank == 1);
+            assert(shape.ptr->data[0] == 3);
+            break;
+        }
+        case 2: {
+            assert(rank == 2);
+            assert(shape.ptr->data[0] == 2);
+            assert(shape.ptr->data[1] == 3);
+            break;
+        }
+        case 3: {
+            assert(rank == 2);
+            assert(shape.ptr->data[0] == 3);
+            assert(shape.ptr->data[1] == 2);
+            break;
+        }
+        case 4: {
+            assert(rank == 1);
+            assert(shape.ptr->data[0] == 2);
+            break;
+        }
+        case 5: {
+            assert(rank == 1);
+            assert(shape.ptr->data[0] == 0);
+            break;
+        }
+        default: assert(0);
+    }
+
+    STATE++;
+}
+

@@ -78,6 +78,8 @@ struct ExceptionContext<'a, 'b> {
 }
 
 pub fn tir_to_c(tir: &Tir) -> Scope {
+    let insert_test_outputs = std::env::var("UIUAC_INSERT_TEST_OUTPUTS").as_deref() == Ok("1");
+
     let mut type_cache = TypeCache::new();
 
     let mut scope = Scope::new()
@@ -105,6 +107,17 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         )))
         .build();
 
+    if insert_test_outputs {
+        scope.global_stmts.push(GlobalStatement::Function(
+            Function::new("test_output".to_owned(), Type::base(BaseType::Void))
+                .param(
+                    ParameterBuilder::new_with_str("value", Type::ptr(Type::base(BaseType::Void)))
+                        .build(),
+                )
+                .build(),
+        ));
+    }
+
     for i in 0..tir.bindings.len() {
         translate_binding(i, tir, &mut scope, &mut type_cache);
     }
@@ -129,6 +142,12 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
     ));
 
     for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs).rev() {
+        if insert_test_outputs {
+            main_block
+                .stmts
+                .push(call_stmt("test_output", [addr(out_expr.clone())]));
+        }
+
         if let ValueInfo::Array(array_info) = out_info
             && let Some(print_fn) = match array_info.element_type() {
                 ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
