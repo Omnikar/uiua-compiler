@@ -5,7 +5,7 @@ void test_output(void* ptr) {
 
     switch (STATE) {
         case 0: {
-            assert(*(bool*)ptr == true);
+            assert(*(bool*)ptr == 1);
             break;
         }
         case 1: {
@@ -25,7 +25,7 @@ void test_output(void* ptr) {
             break;
         }
         case 5: {
-            assert(*(bool*)ptr == false);
+            assert(*(bool*)ptr == 0);
             break;
         }
         default: assert(0);
