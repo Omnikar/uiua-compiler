@@ -47,6 +47,11 @@ macro_rules! compile_tests {
 }
 
 compile_tests! {
+    pervasive_monadic;
+    negate,
+}
+
+compile_tests! {
     array_monadic;
     len, shape, range,
 }

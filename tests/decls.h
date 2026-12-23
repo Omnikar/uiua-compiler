@@ -26,22 +26,25 @@
     assert(test_output_idx == __COUNTER__); \
   }
 
-typedef struct {
-  atomic_size_t rc;
-  int64_t data[];
-} data_int;
+#define DECL_DATA(type, name) \
+  typedef struct { \
+    atomic_size_t rc; \
+    type data[]; \
+  } data_##name;
 
-typedef struct {
-  const data_int* ptr;
-  size_t dims[1];
-} arr1_int;
+#define DECL_ARR(name, rank) \
+  typedef struct { \
+    const data_##name* ptr; \
+    size_t dims[rank]; \
+  } arr##rank##_##name;
 
-typedef struct {
-  atomic_size_t rc;
-  bool data[];
-} data_bool;
+DECL_DATA(bool, bool);
+DECL_DATA(int64_t, int);
 
-typedef struct {
-  const data_bool* ptr;
-  size_t dims[1];
-} arr1_bool;
+DECL_ARR(bool, 1);
+DECL_ARR(int, 1);
+DECL_ARR(int, 2);
+
+DECL_DATA(arr1_int, arr1_int);
+
+DECL_ARR(arr1_int, 1);
