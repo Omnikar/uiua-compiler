@@ -112,7 +112,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
             Function::new("test_output".to_owned(), Type::base(BaseType::Void))
                 .param(
                     ParameterBuilder::new_with_str(
-                        "value",
+                        "ptr",
                         Type::ptr(make_const(Type::base(BaseType::Void))),
                     )
                     .build(),

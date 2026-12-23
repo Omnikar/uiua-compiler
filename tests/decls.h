@@ -4,22 +4,44 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-struct data_int {
+#define BEGIN \
+  static int test_output_idx = __COUNTER__ + 1; \
+  void test_output(const void* ptr) { \
+    switch (test_output_idx++) { \
+      { \
+
+#define OUTPUT(typ, ident) \
+        break; \
+      } \
+      case __COUNTER__: { \
+        typ ident = *(typ*)ptr;
+
+#define END \
+        break; \
+      } \
+      default: assert(0); \
+    } \
+  } \
+  void test_finish() { \
+    assert(test_output_idx == __COUNTER__); \
+  }
+
+typedef struct {
   atomic_size_t rc;
   int64_t data[];
-};
+} data_int;
 
-struct arr1_int {
-  const struct data_int* ptr;
+typedef struct {
+  const data_int* ptr;
   size_t dims[1];
-};
+} arr1_int;
 
-struct data_bool {
+typedef struct {
   atomic_size_t rc;
   bool data[];
-};
+} data_bool;
 
-struct arr1_bool {
-  const struct data_bool* ptr;
+typedef struct {
+  const data_bool* ptr;
   size_t dims[1];
-};
+} arr1_bool;
