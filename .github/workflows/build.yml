@@ -58,7 +58,7 @@ jobs:
   release:
     name: Update Latest Build release
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !cancelled()
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -67,11 +67,6 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
-      - name: Download binaries
-        uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
       - name: Verify latest main
         id: check_head
         run: |
@@ -82,6 +77,30 @@ jobs:
             echo "is_current=false" >> "$GITHUB_OUTPUT"
             echo "Newer commit on main, skipping."
           fi
+      - name: Download binaries
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Remove stale assets for failed builds
+        if: steps.check_head.outputs.is_current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing_assets="$(gh release view latest --json assets --jq '.assets[].name' 2> /dev/null || true)"
+
+          for asset in \
+            uiuac-x86_64-unknown-linux-gnu \
+            uiuac-aarch64-unknown-linux-gnu \
+            uiuac-aarch64-apple-darwin \
+            uiuac-x86_64-pc-windows-msvc.exe \
+            uiuac-aarch64-pc-windows-msvc.exe
+          do
+            if [[ ! -f "dist/$asset" ]] &&
+               grep -Fxq "$asset" <<< "$existing_assets"; then
+              gh release delete-asset latest "$asset" --yes
+            fi
+          done
       - name: Update latest tag
         if: steps.check_head.outputs.is_current == 'true'
         run: |
