@@ -5,7 +5,7 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            arrow, assign, call, cast, counting_for, dot, elem_count, gt, gte, ident, index,
+            add, arrow, assign, call, cast, counting_for, dot, elem_count, gt, gte, ident, index,
             init_arr, lt, lte, memcpy, mul, size_t, sizeof, sub, var,
         },
     },
@@ -58,7 +58,13 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Neg)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Int(..) | ScalarInfo::Float(_) => Expr::new_unary(expr, UnaryOp::Neg),
-                ScalarInfo::Char(_) => todo!(),
+                ScalarInfo::Char(_) => sub(
+                    expr.clone(),
+                    mul(
+                        sub(is_capital(expr.clone()), is_lowercase(expr)),
+                        Expr::Int(35),
+                    ),
+                ),
                 _ => unreachable!(),
             })
         }
