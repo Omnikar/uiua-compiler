@@ -1,9 +1,10 @@
 #pragma once
 
-#include <stdlib.h>
-#include <stdio.h>
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 struct uiua_exception {
     enum {
