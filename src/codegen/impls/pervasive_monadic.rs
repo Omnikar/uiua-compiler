@@ -52,21 +52,16 @@ pub fn get_scalar_func<'a>(
                         expr
                     }
                 }
-                ScalarInfo::Char(_) => tamago::Expr::new_ternary(
+                ScalarInfo::Char(_) => sub(
                     Expr::new_binary(
-                        gte(expr.clone(), Expr::Int(65)),
+                        gte(expr.clone(), Expr::Char('A')),
                         BinOp::And,
-                        lte(expr.clone(), Expr::Int(90)),
+                        lte(expr.clone(), Expr::Char('Z')),
                     ),
-                    Expr::Int(1),
-                    tamago::Expr::new_ternary(
-                        Expr::new_binary(
-                            gte(expr.clone(), Expr::Int(97)),
-                            BinOp::And,
-                            lte(expr, Expr::Int(122)),
-                        ),
-                        Expr::Int(-1),
-                        Expr::Int(0),
+                    Expr::new_binary(
+                        gte(expr.clone(), Expr::Char('a')),
+                        BinOp::And,
+                        lte(expr, Expr::Char('z')),
                     ),
                 ),
             })
