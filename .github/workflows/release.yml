@@ -1,0 +1,101 @@
+name: Build and Release
+
+on:
+  workflow_dispatch:
+
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            executable: uiuac
+
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            executable: uiuac.exe
+
+          - name: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            executable: uiuac
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build LSP server
+        run: cargo build --locked --release --features lsp --bin uiuac --target ${{ matrix.target }}
+
+      - name: Package Unix executable
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/${{ matrix.executable }} dist/
+          tar -czf uiuac-${{ matrix.name }}.tar.gz -C dist .
+
+      - name: Package Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.executable }}" dist/
+          Compress-Archive -Path dist/* -DestinationPath "uiuac-${{ matrix.name }}.zip"
+
+      - name: Generate SHA256 checksum
+        shell: bash
+        run: |
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            shasum -a 256 "uiuac-${{ matrix.name }}.zip" > "uiuac-${{ matrix.name }}.zip.sha256"
+          else
+            shasum -a 256 "uiuac-${{ matrix.name }}.tar.gz" > "uiuac-${{ matrix.name }}.tar.gz.sha256"
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uiuac-${{ matrix.name }}
+          path: |
+            *.tar.gz
+            *.zip
+            *.sha256
+          if-no-files-found: error
+
+      - name: Upload release assets
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            *.tar.gz
+            *.zip
+            *.sha256
