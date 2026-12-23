@@ -72,14 +72,20 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/${{ matrix.executable }}" dist/
           Compress-Archive -Path dist/* -DestinationPath "uiuac-${{ matrix.name }}.zip"
 
-      - name: Generate SHA256 checksum
+      - name: Generate SHA256 checksum (Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
-          if [[ "${{ runner.os }}" == "Windows" ]]; then
-            shasum -a 256 "uiuac-${{ matrix.name }}.zip" > "uiuac-${{ matrix.name }}.zip.sha256"
-          else
-            shasum -a 256 "uiuac-${{ matrix.name }}.tar.gz" > "uiuac-${{ matrix.name }}.tar.gz.sha256"
-          fi
+          shasum -a 256 uiuac-${{ matrix.name }}.tar.gz \
+            > uiuac-${{ matrix.name }}.tar.gz.sha256
+
+      - name: Generate SHA256 checksum (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = "uiuac-${{ matrix.name }}.zip"
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          "$hash  $file" | Out-File -Encoding ascii "$file.sha256"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
