@@ -80,7 +80,7 @@ pub fn get_scalar_func<'a>(
                 ScalarInfo::Bool(_) => expr,
                 ScalarInfo::Int(..) => call("imaxabs", [expr]),
                 ScalarInfo::Float(_) => call("fabs", [expr]),
-                ScalarInfo::Char(_) => todo!(),
+                ScalarInfo::Char(_) => sub(expr.clone(), mul(is_lowercase(expr), Expr::Int(32))),
             })
         }
         N::FuncPrim(P::Prim(Pr::Sqrt)) => {
