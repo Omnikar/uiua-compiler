@@ -99,11 +99,11 @@ void print_arr_bool(const bool data[], const size_t dims[], const size_t rank) {
   print_arr(data, sizeof(*data), fmt_bool, "𝔹", dims, rank);
 }
 
-void print_arr_i64(const int64_t data[], const size_t dims[], const size_t rank) {
+void print_arr_int(const int64_t data[], const size_t dims[], const size_t rank) {
   print_arr(data, sizeof(*data), fmt_i64, "ℤ", dims, rank);
 }
 
-void print_arr_f64(const double data[], const size_t dims[], const size_t rank) {
+void print_arr_float(const double data[], const size_t dims[], const size_t rank) {
   print_arr(data, sizeof(*data), fmt_f64, "ℝ", dims, rank);
 }
 

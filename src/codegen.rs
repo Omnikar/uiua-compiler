@@ -164,8 +164,8 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         if let ValueInfo::Array(array_info) = out_info
             && let Some(print_fn) = match array_info.element_type() {
                 ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
-                ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_i64"),
-                ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_f64"),
+                ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_int"),
+                ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_float"),
                 _ => None,
             }
         {
