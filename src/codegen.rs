@@ -85,6 +85,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
             [
                 "uiua_runtime.h",
                 "stdlib.h",
+                "stddef.h",
                 "stdint.h",
                 "stdbool.h",
                 "stdatomic.h",
@@ -92,6 +93,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 "string.h",
                 "math.h",
                 "inttypes.h",
+                "limits.h",
             ]
             .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
             .to_vec(),
