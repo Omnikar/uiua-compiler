@@ -234,32 +234,27 @@ uint8_t utf32_to_utf8_bytes(uint32_t in, uint8_t* out) {
     if (in < 0x80) {
       out[0] = (uint8_t)in;
       return 1;
-    }
-    else if (in < 0x800) {
+    } else if (in < 0x800) {
       out[0] = 0b11000000 | (uint8_t)(in >> 6);
       out[1] = 0b10000000 | (uint8_t)(in & 0x3F);
       return 2;
-    }
-    else if (in >= 0xd800 && in <= 0xdfff) {
+    } else if (in >= 0xd800 && in <= 0xdfff) {
       out[0] = 0xEF;
       out[1] = 0xBF;
       out[2] = 0xBD;
       return 3;
-    }
-    else if (in < 0x10000) {
+    } else if (in < 0x10000) {
       out[0] = 0b11100000 | (uint8_t)(in >> 12);
       out[1] = 0b10000000 | (uint8_t)((in >> 6) & 0x3F);
       out[2] = 0b10000000 | (uint8_t)(in & 0x3F);
       return 3;
-    }
-    else if (in < 0x110000) {
+    } else if (in < 0x110000) {
       out[0] = 0b11110000 | (uint8_t)(in >> 18);
       out[1] = 0b10000000 | (uint8_t)((in >> 12) & 0x3F);
       out[2] = 0b10000000 | (uint8_t)((in >> 6) & 0x3F);
       out[3] = 0b10000000 | (uint8_t)(in & 0x3F);
       return 4;
-    }
-    else {
+    } else {
       out[0] = 0xEF;
       out[1] = 0xBF;
       out[2] = 0xBD;
