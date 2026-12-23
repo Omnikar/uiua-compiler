@@ -14,7 +14,7 @@ static int fmt_bool(char* buf, size_t n, const void* e) {
   return snprintf(buf, n, "%d", *(const bool*)e);
 }
 static int fmt_i64(char* buf, size_t n, const void* e) {
-  return snprintf(buf, n, "%" PRId64, *(const int64_t *)e);
+  return snprintf(buf, n, "%" PRId64, *(const int64_t*)e);
 }
 static int fmt_f64(char* buf, size_t n, const void* e) {
   return snprintf(buf, n, "%g", *(const double*)e);
@@ -99,16 +99,20 @@ static void print_arr(
   printf("╰─\n");
 }
 
-void print_arr_bool(const bool data[], const size_t dims[], const size_t rank) {
+void print_arr_bool(const bool data[],
+                    const size_t dims[],
+                    const size_t rank) {
   print_arr(data, sizeof(*data), fmt_bool, "𝔹", dims, rank);
 }
 
-void print_arr_i64(const int64_t data[], const size_t dims[],
+void print_arr_i64(const int64_t data[],
+                   const size_t dims[],
                    const size_t rank) {
   print_arr(data, sizeof(*data), fmt_i64, "ℤ", dims, rank);
 }
 
-void print_arr_f64(const double data[], const size_t dims[],
+void print_arr_f64(const double data[],
+                   const size_t dims[],
                    const size_t rank) {
   print_arr(data, sizeof(*data), fmt_f64, "ℝ", dims, rank);
 }
