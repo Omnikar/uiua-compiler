@@ -8,24 +8,29 @@ size_t elem_count(const size_t dims[], const size_t rank) {
   return count;
 }
 
-typedef int (*fmt_fn)(char *buf, size_t n, const void *elem);
+typedef int (*fmt_fn)(char* buf, size_t n, const void* elem);
 
-static int fmt_bool(char *buf, size_t n, const void *e) {
-  return snprintf(buf, n, "%d", *(const bool *)e);
+static int fmt_bool(char* buf, size_t n, const void* e) {
+  return snprintf(buf, n, "%d", *(const bool*)e);
 }
-static int fmt_i64(char *buf, size_t n, const void *e) {
-  return snprintf(buf, n, "%lld", *(const int64_t *)e);
+static int fmt_i64(char* buf, size_t n, const void* e) {
+  return snprintf(buf, n, "%lld", *(const int64_t*)e);
 }
-static int fmt_f64(char *buf, size_t n, const void *e) {
-  return snprintf(buf, n, "%g", *(const double *)e);
+static int fmt_f64(char* buf, size_t n, const void* e) {
+  return snprintf(buf, n, "%g", *(const double*)e);
 }
 
 // static and not represented in the h file because you should use the external
 // contract and add more wrappers when you need other datatypes
-static void print_arr(const void *data, size_t elem_size, fmt_fn fmt,
-                      const char *type_name, const size_t dims[],
-                      const size_t rank) {
-  const char *bytes = data;
+static void print_arr(
+  const void* data,
+  size_t elem_size,
+  fmt_fn fmt,
+  const char* type_name,
+  const size_t dims[],
+  const size_t rank
+) {
+  const char* bytes = data;
   char buf[32];
 
   if (rank == 0) { // scalar; print it and move on
@@ -39,15 +44,12 @@ static void print_arr(const void *data, size_t elem_size, fmt_fn fmt,
     return;
   }
 
-  int *col_widths = calloc(last, sizeof(int));
+  int* col_widths = calloc(last, sizeof(int));
   if (!col_widths) { // calloc could fail and return null
     return;
   }
 
-  size_t len = 1;
-  for (size_t r = 0; r < rank; r++) {
-    len *= dims[r];
-  }
+  size_t len = elem_count(dims, rank);
 
   for (size_t i = 0; i < len;
        i++) { // measure the max width per column for alignment
