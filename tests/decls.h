@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "../runtime/exception.h"
 
 #define BEGIN \
   static int test_output_idx = __COUNTER__ + 1; \

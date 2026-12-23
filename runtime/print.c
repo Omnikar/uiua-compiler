@@ -1,12 +1,8 @@
-#include "uiua_runtime.h"
-
-size_t elem_count(const size_t dims[], const size_t rank) {
-  size_t count = 1;
-  for (size_t i = 0; i < rank; i++) {
-    count *= dims[i];
-  }
-  return count;
-}
+#include <stdio.h>
+#include <inttypes.h>
+#include <stdlib.h>
+#include "print.h"
+#include "misc.h"
 
 typedef int (*fmt_fn)(char* buf, size_t n, const void* elem);
 
@@ -110,3 +106,4 @@ void print_arr_i64(const int64_t data[], const size_t dims[], const size_t rank)
 void print_arr_f64(const double data[], const size_t dims[], const size_t rank) {
   print_arr(data, sizeof(*data), fmt_f64, "ℝ", dims, rank);
 }
+

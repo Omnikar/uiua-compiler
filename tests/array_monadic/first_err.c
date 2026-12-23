@@ -1,5 +1,4 @@
 #include "../decls.h"
-#include "../../runtime/uiua_runtime.h"
 BEGIN
 OUTPUT(struct uiua_exception, err)
     assert(err.kind == INDEX_OOB);
