@@ -51,8 +51,7 @@ static void print_arr(
 
   size_t len = elem_count(dims, rank);
 
-  for (size_t i = 0; i < len;
-       i++) { // measure the max width per column for alignment
+  for (size_t i = 0; i < len; i++) { // measure the max width per column for alignment
     int n = fmt(buf, sizeof(buf), bytes + i * elem_size);
     if (n > 0) {
       size_t col = i % last;
@@ -77,9 +76,10 @@ static void print_arr(
       printf("  ");
     }
     fmt(buf, sizeof(buf), bytes + i * elem_size);
-    printf("%*s%c", col_widths[col],
-           buf,                        // handle the last axis, which can
-           (i + 1) % last ? ' ' : '\n' // need either spaces or '\n'
+    printf(
+      "%*s%c", col_widths[col],
+      buf,                        // handle the last axis, which can
+      (i + 1) % last ? ' ' : '\n' // need either spaces or '\n'
     );
 
     if ((i + 1) % last == 0 && i + 1 < len) {
@@ -99,26 +99,14 @@ static void print_arr(
   printf("╰─\n");
 }
 
-void print_arr_bool(
-  const bool data[],
-  const size_t dims[],
-  const size_t rank
-) {
+void print_arr_bool(const bool data[], const size_t dims[], const size_t rank) {
   print_arr(data, sizeof(*data), fmt_bool, "𝔹", dims, rank);
 }
 
-void print_arr_i64(
-  const int64_t data[],
-  const size_t dims[],
-  const size_t rank
-) {
+void print_arr_i64(const int64_t data[], const size_t dims[], const size_t rank) {
   print_arr(data, sizeof(*data), fmt_i64, "ℤ", dims, rank);
 }
 
-void print_arr_f64(
-  const double data[],
-  const size_t dims[],
-  const size_t rank
-) {
+void print_arr_f64(const double data[], const size_t dims[], const size_t rank) {
   print_arr(data, sizeof(*data), fmt_f64, "ℝ", dims, rank);
 }
