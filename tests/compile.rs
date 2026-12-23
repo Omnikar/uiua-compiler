@@ -1,6 +1,6 @@
 use std::process::{Command, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_uiuac");
+const UIUAC: &str = env!("CARGO_BIN_EXE_uiuac");
 
 macro_rules! compile_tests {
     ($dir:ident; $($name:ident$(($status:expr))?),+$(,)?) => {
@@ -8,7 +8,7 @@ macro_rules! compile_tests {
             #[test]
             fn $name() {
                 let bin_path = concat!(env!("CARGO_TARGET_TMPDIR"), "/", stringify!($name));
-                let compile_success = Command::new(BIN)
+                let compile_success = Command::new(UIUAC)
                     .env("UIUAC_INSERT_TEST_OUTPUTS", "1")
                     .arg("compile")
                     .arg(concat!(
@@ -35,14 +35,18 @@ macro_rules! compile_tests {
                     .success();
                 assert!(compile_success);
 
-                let run_status = Command::new(bin_path)
+                let run_result = Command::new(bin_path)
                     .stdout(Stdio::null())
-                    .status()
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap()
+                    .wait_with_output()
                     .unwrap();
+                let stderr = String::from_utf8_lossy(&run_result.stderr);
                 #[allow(unused)]
                 let mut expected_status = 0;
                 $(expected_status = $status;)?
-                assert_eq!(run_status.code(), Some(expected_status));
+                assert_eq!(run_result.status.code(), Some(expected_status), "{stderr}");
             }
         )+
     };
