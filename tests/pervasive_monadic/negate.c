@@ -1,4 +1,9 @@
 #include "../decls.h"
+DECL_DATA(int64_t, int);
+DECL_ARR(int, 1);
+DECL_ARR(int, 2);
+DECL_DATA(arr1_int, arr1_int);
+DECL_ARR(arr1_int, 1);
 BEGIN
 OUTPUT(int64_t, val)
     assert(val == -4);

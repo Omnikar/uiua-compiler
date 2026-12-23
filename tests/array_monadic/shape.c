@@ -1,4 +1,6 @@
 #include "../decls.h"
+DECL_DATA(int64_t, int);
+DECL_ARR(int, 1);
 BEGIN
 OUTPUT(arr1_int, shape)
     assert(shape.dims[0] == 0);

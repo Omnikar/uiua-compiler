@@ -1,4 +1,8 @@
 #include "../decls.h"
+DECL_DATA(bool, bool);
+DECL_ARR(bool, 1);
+DECL_DATA(int64_t, int);
+DECL_ARR(int, 1);
 BEGIN
 OUTPUT(arr1_int, arr)
     assert(arr.dims[0] == 3);
