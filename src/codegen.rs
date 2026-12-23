@@ -132,6 +132,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
                 ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_i64"),
                 ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_f64"),
+                ValueInfo::Scalar(types::ScalarInfo::Char(_)) => Some("print_arr_char"),
                 _ => None,
             }
         {

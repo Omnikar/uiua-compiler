@@ -42,3 +42,8 @@ void print_arr_f64(
   const size_t dims[],
   const size_t rank
 );
+void print_arr_char(
+  const uint32_t data[],
+  const size_t dims[],
+  const size_t rank
+);
