@@ -17,23 +17,32 @@ pub fn compile_c(
         .map(|x| tempdir.path().join(x.path()))
         .collect_vec();
 
-    let c_compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
-    let mut cmd = Command::new(c_compiler)
-        .stdin(Stdio::piped())
+    let c_compiler = std::env::var_os("CC").unwrap_or_else(|| {
+        cfg_select! {
+            windows => "clang",
+            _ => "cc"
+        }
+        .into()
+    });
+
+    let mut cmd = Command::new(c_compiler);
+    cmd.stdin(Stdio::piped())
         .arg("-I")
         .arg(tempdir.path())
         .args(c_files)
         .args(["-x", "c", "-"])
         .arg("-o")
-        .arg(output_path)
-        .arg("-lm")
-        .args(extra_args)
-        .spawn()?;
+        .arg(output_path);
+    #[cfg(target_os = "linux")]
+    cmd.arg("-lm");
+    cmd.args(extra_args);
 
-    let mut stdin = cmd.stdin.as_ref().unwrap();
+    let mut process = cmd.spawn()?;
+
+    let mut stdin = process.stdin.as_ref().unwrap();
     write!(stdin, "{text}")?;
 
-    let exit_status = cmd.wait()?;
+    let exit_status = process.wait()?;
 
     if exit_status.success() {
         Ok(())
