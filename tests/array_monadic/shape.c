@@ -1,11 +1,9 @@
 #include "../decls.h"
 
+static int STATE = 0;
 void test_output(void* ptr) {
-    static int STATE = 0;
-
     struct arr1_int shape = *(struct arr1_int*)ptr;
     size_t rank = shape.dims[0];
-
     switch (STATE) {
         case 0: {
             assert(rank == 0);
@@ -40,7 +38,8 @@ void test_output(void* ptr) {
         }
         default: assert(0);
     }
-
     STATE++;
 }
-
+void test_finish() {
+    assert(STATE == 6);
+}

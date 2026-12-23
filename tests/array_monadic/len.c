@@ -1,8 +1,7 @@
 #include "../decls.h"
 
+static int STATE = 0;
 void test_output(void* ptr) {
-    static int STATE = 0;
-
     switch (STATE) {
         case 0: {
             assert(*(bool*)ptr == 1);
@@ -30,6 +29,8 @@ void test_output(void* ptr) {
         }
         default: assert(0);
     }
-
     STATE++;
+}
+void test_finish() {
+    assert(STATE == 6);
 }

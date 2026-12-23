@@ -116,6 +116,9 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 )
                 .build(),
         ));
+        scope.global_stmts.push(GlobalStatement::Function(
+            Function::new("test_finish".to_owned(), Type::base(BaseType::Void)).build(),
+        ));
     }
 
     for i in 0..tir.bindings.len() {
@@ -192,6 +195,10 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 .stmts
                 .push(call_stmt(destr, [out_expr, Expr::UInt(1)]));
         }
+    }
+
+    if insert_test_outputs {
+        main_block.stmts.push(call_stmt("test_finish", []));
     }
 
     scope.global_stmts.push(GlobalStatement::Function(
