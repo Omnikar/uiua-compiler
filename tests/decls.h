@@ -27,13 +27,13 @@
   }
 
 #define DECL_DATA(type, name) \
-  typedef struct { \
+  typedef struct data_##name { \
     atomic_size_t rc; \
     type data[]; \
   } data_##name;
 
 #define DECL_ARR(name, rank) \
-  typedef struct { \
+  typedef struct arr##rank##_##name { \
     const data_##name* ptr; \
     size_t dims[rank]; \
   } arr##rank##_##name;
