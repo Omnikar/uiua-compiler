@@ -1,7 +1,7 @@
 #include "../decls.h"
 
 static int STATE = 0;
-void test_output(void* ptr) {
+void test_output(const void* ptr) {
     switch (STATE) {
         case 0: {
             assert(*(bool*)ptr == 1);

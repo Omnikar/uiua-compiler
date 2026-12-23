@@ -111,8 +111,11 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         scope.global_stmts.push(GlobalStatement::Function(
             Function::new("test_output".to_owned(), Type::base(BaseType::Void))
                 .param(
-                    ParameterBuilder::new_with_str("value", Type::ptr(Type::base(BaseType::Void)))
-                        .build(),
+                    ParameterBuilder::new_with_str(
+                        "value",
+                        Type::ptr(make_const(Type::base(BaseType::Void))),
+                    )
+                    .build(),
                 )
                 .build(),
         ));

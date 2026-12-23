@@ -1,10 +1,10 @@
 #include "../decls.h"
 
 static int STATE = 0;
-void test_output(void* ptr) {
+void test_output(const void* ptr) {
     switch (STATE) {
         case 0: {
-            struct arr1_int arr = *(struct arr1_int*)ptr;
+            struct arr1_int arr = *(const struct arr1_int*)ptr;
             assert(arr.dims[0] == 3);
             assert(arr.ptr->data[0] == 0);
             assert(arr.ptr->data[1] == 1);
@@ -12,7 +12,7 @@ void test_output(void* ptr) {
             break;
         }
         case 1: {
-            struct arr1_int arr = *(struct arr1_int*)ptr;
+            struct arr1_int arr = *(const struct arr1_int*)ptr;
             assert(arr.dims[0] == 3);
             assert(arr.ptr->data[0] == -1);
             assert(arr.ptr->data[1] == -2);
@@ -20,13 +20,13 @@ void test_output(void* ptr) {
             break;
         }
         case 2: {
-            struct arr1_bool arr = *(struct arr1_bool*)ptr;
+            struct arr1_bool arr = *(const struct arr1_bool*)ptr;
             assert(arr.dims[0] == 1);
             assert(arr.ptr->data[0] == 0);
             break;
         }
         case 3: {
-            struct arr1_bool arr = *(struct arr1_bool*)ptr;
+            struct arr1_bool arr = *(const struct arr1_bool*)ptr;
             assert(arr.dims[0] == 0);
             break;
         }
