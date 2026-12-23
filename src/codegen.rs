@@ -78,6 +78,8 @@ struct ExceptionContext<'a, 'b> {
 }
 
 pub fn tir_to_c(tir: &Tir) -> Scope {
+    let insert_test_outputs = std::env::var("UIUAC_INSERT_TEST_OUTPUTS").as_deref() == Ok("1");
+
     let mut type_cache = TypeCache::new();
 
     let mut scope = Scope::new()
@@ -85,6 +87,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
             [
                 "uiua_runtime.h",
                 "stdlib.h",
+                "stddef.h",
                 "stdint.h",
                 "stdbool.h",
                 "stdatomic.h",
@@ -92,6 +95,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 "string.h",
                 "math.h",
                 "inttypes.h",
+                "limits.h",
             ]
             .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
             .to_vec(),
@@ -102,6 +106,23 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 .build(),
         )))
         .build();
+
+    if insert_test_outputs {
+        scope.global_stmts.push(GlobalStatement::Function(
+            Function::new("test_output".to_owned(), Type::base(BaseType::Void))
+                .param(
+                    ParameterBuilder::new_with_str(
+                        "ptr",
+                        Type::ptr(make_const(Type::base(BaseType::Void))),
+                    )
+                    .build(),
+                )
+                .build(),
+        ));
+        scope.global_stmts.push(GlobalStatement::Function(
+            Function::new("test_finish".to_owned(), Type::base(BaseType::Void)).build(),
+        ));
+    }
 
     for i in 0..tir.bindings.len() {
         translate_binding(i, tir, &mut scope, &mut type_cache);
@@ -120,18 +141,31 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         },
     );
 
-    main_block.stmts.push(Statement::If(
-        exception::exception_handler(return_status_expr)
+    main_block.stmts.push(Statement::If({
+        let mut if_builder = exception::exception_handler(return_status_expr.clone());
+        if insert_test_outputs {
+            if_builder = if_builder
+                .statement_to_then(call_stmt("test_output", [return_status_expr.clone()]))
+                .statement_to_then(call_stmt("test_finish", []));
+        }
+        if_builder
+            .statement_to_then(call_stmt("free", [return_status_expr]))
             .statement_to_then(Statement::Return(Some(Expr::Int(1))))
-            .build(),
-    ));
+            .build()
+    }));
 
     for (out_info, out_expr) in main.meta.outputs.iter().zip(out_exprs).rev() {
+        if insert_test_outputs {
+            main_block
+                .stmts
+                .push(call_stmt("test_output", [addr(out_expr.clone())]));
+        }
+
         if let ValueInfo::Array(array_info) = out_info
             && let Some(print_fn) = match array_info.element_type() {
                 ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
-                ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_i64"),
-                ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_f64"),
+                ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_int"),
+                ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_float"),
                 ValueInfo::Scalar(types::ScalarInfo::Char(_)) => Some("print_arr_char"),
                 _ => None,
             }
@@ -172,6 +206,10 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 .stmts
                 .push(call_stmt(destr, [out_expr, Expr::UInt(1)]));
         }
+    }
+
+    if insert_test_outputs {
+        main_block.stmts.push(call_stmt("test_finish", []));
     }
 
     scope.global_stmts.push(GlobalStatement::Function(
@@ -465,7 +503,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
             let dep_node = dep_edge.target().index();
             let dep_idx = dep_edge.weight().0;
-            let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+            let in_info = &tir_func.node_metas[&dep_edge.target()][dep_idx];
             let out_info = &tir_func.node_metas[&node_idx][0];
 
             let old_ident = format!("val{dep_node}_{dep_idx}");
@@ -488,7 +526,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             let dep_edge = tir_func.graph.edges(node_idx).next().unwrap();
             let dep_node = dep_edge.target().index();
             let dep_idx = dep_edge.weight().0;
-            let in_info = &tir_func.node_metas[&dep_edge.target()][0];
+            let in_info = &tir_func.node_metas[&dep_edge.target()][dep_idx];
             let out_info = &tir_func.node_metas[&node_idx][0];
 
             let old_ident = format!("val{dep_node}_{dep_idx}");
@@ -595,15 +633,12 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
             }
         }
 
-        let mut usage_counts = Vec::new();
+        let mut usage_counts = vec![0; tir_func.node_metas[&node_idx].len()];
         for edge in tir_func
             .graph
             .edges_directed(node_idx, petgraph::Direction::Incoming)
         {
             let out_i = edge.weight().0;
-            if usage_counts.len() <= out_i {
-                usage_counts.resize(out_i + 1, 0);
-            }
             usage_counts[out_i] += 1;
         }
         for (out_i, usage_count) in usage_counts.into_iter().enumerate() {

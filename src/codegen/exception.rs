@@ -101,53 +101,50 @@ impl Exception {
 }
 
 pub fn exception_handler(return_status_expr: Expr) -> IfBuilder {
-    IfBuilder::new(return_status_expr.clone())
-        .statement_to_then(Statement::Switch(
-            Switch::new(arrow(return_status_expr.clone(), "kind"))
-                .case(
-                    ident("INDEX_OOB"),
-                    Block::new()
-                        .statement(call_stmt(
-                            "printf",
-                            [
-                                Expr::new_str_lit(
-                                    EncodingPrefix::None,
-                                    "%s:%zu:%zu: Index %zu out of bounds for array of length %zu\n",
-                                ),
-                                arrow(return_status_expr.clone(), "source_file"),
-                                arrow(return_status_expr.clone(), "line"),
-                                arrow(return_status_expr.clone(), "col"),
-                                dot(
-                                    dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
-                                    "index",
-                                ),
-                                dot(
-                                    dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
-                                    "len",
-                                ),
-                            ],
-                        ))
-                        .statement(Statement::Break)
-                        .build(),
-                )
-                .default(
-                    Block::new()
-                        .statement(call_stmt(
-                            "printf",
-                            [
-                                Expr::new_str_lit(
-                                    EncodingPrefix::None,
-                                    "%s:%zu:%zu: Runtime error\n",
-                                ),
-                                arrow(return_status_expr.clone(), "source_file"),
-                                arrow(return_status_expr.clone(), "line"),
-                                arrow(return_status_expr.clone(), "col"),
-                            ],
-                        ))
-                        .statement(Statement::Break)
-                        .build(),
-                )
-                .build(),
-        ))
-        .statement_to_then(call_stmt("free", [return_status_expr]))
+    IfBuilder::new(return_status_expr.clone()).statement_to_then(Statement::Switch(
+        Switch::new(arrow(return_status_expr.clone(), "kind"))
+            .case(
+                ident("INDEX_OOB"),
+                Block::new()
+                    .statement(call_stmt(
+                        "fprintf",
+                        [
+                            ident("stderr"),
+                            Expr::new_str_lit(
+                                EncodingPrefix::None,
+                                "%s:%zu:%zu: Index %zu out of bounds for array of length %zu\n",
+                            ),
+                            arrow(return_status_expr.clone(), "source_file"),
+                            arrow(return_status_expr.clone(), "line"),
+                            arrow(return_status_expr.clone(), "col"),
+                            dot(
+                                dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
+                                "index",
+                            ),
+                            dot(
+                                dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
+                                "len",
+                            ),
+                        ],
+                    ))
+                    .statement(Statement::Break)
+                    .build(),
+            )
+            .default(
+                Block::new()
+                    .statement(call_stmt(
+                        "fprintf",
+                        [
+                            ident("stderr"),
+                            Expr::new_str_lit(EncodingPrefix::None, "%s:%zu:%zu: Runtime error\n"),
+                            arrow(return_status_expr.clone(), "source_file"),
+                            arrow(return_status_expr.clone(), "line"),
+                            arrow(return_status_expr.clone(), "col"),
+                        ],
+                    ))
+                    .statement(Statement::Break)
+                    .build(),
+            )
+            .build(),
+    ))
 }

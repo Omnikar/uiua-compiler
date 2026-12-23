@@ -113,7 +113,26 @@ pub fn range(
 ) {
     match in_info {
         ValueInfo::Scalar(scalar_info) => match scalar_info {
-            types::ScalarInfo::Bool(_) => todo!(),
+            types::ScalarInfo::Bool(_) => {
+                let bool = ctx.tmk(in_info).typ;
+                let out_entry = ctx.tmk(out_info);
+                let inner_type = ctx.tget(&out_entry.inners[0]).typ;
+                let ptr_expr = init_arr("ptr", inner_type, bool, in_expr.clone(), ctx.block);
+                let if_stmt = IfBuilder::new(in_expr.clone())
+                    .statement_to_then(assign(
+                        index(arrow(ptr_expr.clone(), "data"), Expr::Int(0)),
+                        Expr::Int(0),
+                    ))
+                    .build();
+                ctx.block.stmts.push(Statement::If(if_stmt));
+                ctx.block
+                    .stmts
+                    .push(assign(dot(out_expr.clone(), "ptr"), ptr_expr));
+                ctx.block.stmts.push(assign(
+                    index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
+                    in_expr,
+                ));
+            }
             types::ScalarInfo::Int(..) => {
                 let int = ctx.tmk(in_info).typ;
                 let out_entry = ctx.tmk(out_info);
