@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 const BIN: &str = env!("CARGO_BIN_EXE_uiuac");
 
 macro_rules! compile_tests {
-    ($dir:ident; $($name:ident),+$(,)?) => {
+    ($dir:ident; $($name:ident$(($status:expr))?),+$(,)?) => {
         $(
             #[test]
             fn $name() {
@@ -20,7 +20,7 @@ macro_rules! compile_tests {
                         ".ua",
                     ))
                     .arg("-o")
-                    .arg(&bin_path)
+                    .arg(bin_path)
                     .arg("--cc-arg")
                     .arg(concat!(
                         env!("CARGO_MANIFEST_DIR"),
@@ -35,12 +35,14 @@ macro_rules! compile_tests {
                     .success();
                 assert!(compile_success);
 
-                let run_success = Command::new(bin_path)
+                let run_status = Command::new(bin_path)
                     .stdout(Stdio::null())
                     .status()
-                    .unwrap()
-                    .success();
-                assert!(run_success);
+                    .unwrap();
+                #[allow(unused)]
+                let mut expected_status = 0;
+                $(expected_status = $status;)?
+                assert_eq!(run_status.code(), Some(expected_status));
             }
         )+
     };
@@ -53,5 +55,5 @@ compile_tests! {
 
 compile_tests! {
     array_monadic;
-    len, shape, range,
+    len, shape, range, first, first_err(1)
 }
