@@ -58,11 +58,11 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Neg)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Int(..) | ScalarInfo::Float(_) => Expr::new_unary(expr, UnaryOp::Neg),
-                ScalarInfo::Char(_) => sub(
+                ScalarInfo::Char(_) => add(
                     expr.clone(),
                     mul(
                         sub(is_capital(expr.clone()), is_lowercase(expr)),
-                        Expr::Int(35),
+                        Expr::Int(32),
                     ),
                 ),
                 _ => unreachable!(),
