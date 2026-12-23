@@ -1,0 +1,102 @@
+name: Build Latest
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            exe_suffix: ""
+            asset_name: uiuac-x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            exe_suffix: ""
+            asset_name: uiuac-aarch64-unknown-linux-gnu
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            exe_suffix: ""
+            asset_name: uiuac-aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            exe_suffix: ".exe"
+            asset_name: uiuac-x86_64-pc-windows-msvc.exe
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            exe_suffix: ".exe"
+            asset_name: uiuac-aarch64-pc-windows-msvc.exe
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - name: Build
+        run: cargo build --release --locked --bin uiuac --target ${{ matrix.target }}
+      - name: Package binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/uiuac${{ matrix.exe_suffix }}" "dist/${{ matrix.asset_name }}"
+      - name: Upload binary
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: uiuac-${{ matrix.target }}
+          path: dist/${{ matrix.asset_name }}
+          if-no-files-found: error
+          retention-days: 1
+  release:
+    name: Update Latest Build release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: latest-build-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download binaries
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify latest main
+        id: check_head
+        run: |
+          git fetch origin main
+          if [[ "$(git rev-parse FETCH_HEAD)" == "$GITHUB_SHA" ]]; then
+            echo "is_current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_current=false" >> "$GITHUB_OUTPUT"
+            echo "Newer commit on main, skipping."
+          fi
+      - name: Update latest tag
+        if: steps.check_head.outputs.is_current == 'true'
+        run: |
+          git tag --force latest "$GITHUB_SHA"
+          git push --force origin refs/tags/latest
+      - name: Publish Latest Build
+        if: steps.check_head.outputs.is_current == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: Latest Build
+          body: |
+            This release contains binaries for the latest `main` branch.
+          prerelease: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*
