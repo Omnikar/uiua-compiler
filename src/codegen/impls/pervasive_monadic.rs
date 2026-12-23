@@ -52,18 +52,7 @@ pub fn get_scalar_func<'a>(
                         expr
                     }
                 }
-                ScalarInfo::Char(_) => sub(
-                    Expr::new_binary(
-                        gte(expr.clone(), Expr::Char('A')),
-                        BinOp::And,
-                        lte(expr.clone(), Expr::Char('Z')),
-                    ),
-                    Expr::new_binary(
-                        gte(expr.clone(), Expr::Char('a')),
-                        BinOp::And,
-                        lte(expr, Expr::Char('z')),
-                    ),
-                ),
+                ScalarInfo::Char(_) => sub(is_capital(expr.clone()), is_lowercase(expr)),
             })
         }
         N::FuncPrim(P::Prim(Pr::Neg)) => {
@@ -223,4 +212,19 @@ pub fn pervasive_monadic_new_alloc_impl(
         ValueInfo::Struct(_) => todo!(),
         ValueInfo::Enum(_) => todo!(),
     }
+}
+
+fn is_capital(expr: Expr) -> Expr {
+    Expr::new_binary(
+        gte(expr.clone(), Expr::Char('A')),
+        BinOp::And,
+        lte(expr, Expr::Char('Z')),
+    )
+}
+fn is_lowercase(expr: Expr) -> Expr {
+    Expr::new_binary(
+        gte(expr.clone(), Expr::Char('a')),
+        BinOp::And,
+        lte(expr, Expr::Char('z')),
+    )
 }
