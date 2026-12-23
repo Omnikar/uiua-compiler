@@ -170,15 +170,12 @@ void print_utf32(const uint32_t* in, size_t in_len) {
   fflush(stdout);
   free(utf8);
 }
-void print_arr_char(
-  const uint32_t data[],
-  const size_t dims[],
-  const size_t rank
-) {
+void print_arr_char(const uint32_t data[], const size_t dims[], const size_t rank) {
   size_t len = 1;
   for (size_t r = 0; r < rank; r++) {
     len *= dims[r];
   }
+
   if (rank == 0) { // scalar; print it and move on
     printf("@");
     print_utf32(data, len);
