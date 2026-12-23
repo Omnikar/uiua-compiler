@@ -145,7 +145,8 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         let mut if_builder = exception::exception_handler(return_status_expr.clone());
         if insert_test_outputs {
             if_builder = if_builder
-                .statement_to_then(call_stmt("test_output", [return_status_expr.clone()]));
+                .statement_to_then(call_stmt("test_output", [return_status_expr.clone()]))
+                .statement_to_then(call_stmt("test_finish", []));
         }
         if_builder
             .statement_to_then(call_stmt("free", [return_status_expr]))
