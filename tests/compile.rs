@@ -56,6 +56,7 @@ compile_tests! {
     pervasive_monadic;
     negate,
     sign,
+    abs,
 }
 
 compile_tests! {
