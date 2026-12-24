@@ -17,6 +17,8 @@ mod analysis;
 mod codegen;
 /// Invocation of the system C compiler to produce a final binary
 mod invoke_c_compiler;
+/// Invocation of clang-format to format the generated C when available
+mod clang_format;
 
 #[cfg(feature = "lsp")]
 mod lsp;
@@ -214,7 +216,7 @@ impl LoweringState {
                 writeln!(output, "{tir}")?;
             }
             Ls::C(c) => {
-                write!(output, "{c}")?;
+                write!(output, "{}", clang_format::format_c(c.to_string()))?;
             }
             Ls::Dot(s) => {
                 writeln!(output, "{s}")?;
