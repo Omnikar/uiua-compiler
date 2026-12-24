@@ -31,9 +31,9 @@ OUTPUT(arr1_arr1_int, arr)
     assert(arr.ptr->data[1].ptr->data[0] == -4);
     assert(arr.ptr->data[1].ptr->data[1] == 0);
 OUTPUT(arr1_char32, arr)
-    assert(arr.dims[0] = 8);
-    uint32_t correct[8] = {0x41, 0x62, 0x2E, 0x2A, 0x21, 0x59, 0x7A, 0x1F608};
-    for (int i = 0; i < 7; i++) {
+    assert(arr.dims[0] = 10);
+    uint32_t correct[10] = {0x41, 0x62, 0x2E, 0x2A, 0x21, 0x59, 0x7A, 0xAC, 0x222B, 0x1F608};
+    for (int i = 0; i < 10; i++) {
         assert(arr.ptr->data[i] == correct[i]);
     }
 END
