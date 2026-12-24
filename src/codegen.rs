@@ -756,7 +756,11 @@ fn node_comment(
     func: &tir::Function,
     node_idx: petgraph::stable_graph::NodeIndex,
 ) -> Statement {
-    let desc = format!("{:?}", func.graph[node_idx]);
+    let desc = match &func.graph[node_idx] {
+        // Debug output for constant arrays is long and largely redundant. Just read the span.
+        Node::Constant(_) => "constant".to_owned(),
+        node => format!("{node:?}"),
+    };
 
     let mut source = String::new();
     if let Some(&i) = func.spans.get(&node_idx)
