@@ -8,7 +8,11 @@ DECL_DATA(uint32_t, char32);
 DECL_ARR(char32, 1);
 BEGIN
 OUTPUT(int64_t, val)
+    assert(val == -1);
+OUTPUT(int64_t, val)
     assert(val == -4);
+OUTPUT(double, val)
+    assert(val == -2.5);
 OUTPUT(arr1_int, arr)
     assert(arr.dims[0] == 3);
     assert(arr.ptr->data[0] == -1);
