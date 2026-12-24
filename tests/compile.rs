@@ -55,6 +55,7 @@ macro_rules! compile_tests {
 compile_tests! {
     pervasive_monadic;
     negate,
+    sign,
 }
 
 compile_tests! {
