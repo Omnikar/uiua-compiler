@@ -2,7 +2,7 @@ use tamago::{Block, EncodingPrefix, Expr, IfBuilder, Statement, Switch, Type, Un
 
 use crate::codegen::{
     CompileContext, ExceptionContext,
-    utils::{arrow, assign, call_stmt, cast, dot, ident, malloc, sizeof},
+    utils::{arrow, assign, call_stmt, dot, ident, malloc, sizeof},
 };
 
 pub enum ExceptionKind {
@@ -89,7 +89,7 @@ impl Exception {
             ))
             .statement(assign(
                 Expr::new_unary(return_status_expr, UnaryOp::Deref),
-                cast(exception_type, self.expr()),
+                Expr::new_compound_literal(exception_type, self.expr()),
             ))
             .build();
         ctx.with_block(&mut block).invk_destrs(ex_ctx.owned_vals);

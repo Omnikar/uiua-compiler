@@ -2036,7 +2036,7 @@ dependencies = [
 [[package]]
 name = "tamacro"
 version = "0.1.0"
-source = "git+https://github.com/Omnikar/tamago?branch=block-statement#c6494d7a8d4de5985375217ad696fc81f51955d6"
+source = "git+https://github.com/ishaan-sen/tamago?branch=trailing-comma#7980ea32e6464985c0778d7315d574297b36ce8e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2046,7 +2046,7 @@ dependencies = [
 [[package]]
 name = "tamago"
 version = "0.2.0"
-source = "git+https://github.com/Omnikar/tamago?branch=block-statement#c6494d7a8d4de5985375217ad696fc81f51955d6"
+source = "git+https://github.com/ishaan-sen/tamago?branch=trailing-comma#7980ea32e6464985c0778d7315d574297b36ce8e"
 dependencies = [
  "tamacro",
 ]

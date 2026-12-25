@@ -3,9 +3,9 @@ use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
-    BaseType, BinOp, Block, DocComment, EncodingPrefix, Expr, Field, Function, GlobalStatement,
-    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Type,
-    TypeBuilder, UnaryOp, VariableBuilder,
+    BaseType, BinOp, Block, CommentBuilder, DocComment, EncodingPrefix, Expr, Field, Function,
+    GlobalStatement, IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope,
+    Statement, Struct, Type, TypeBuilder, UnaryOp, VariableBuilder,
 };
 
 use crate::{
@@ -484,6 +484,11 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
     EXCEPTION_LABEL_I.set(exception_label_i + 1);
 
     for node_idx in tir_func.graph.node_indices() {
+        if !matches!(tir_func.graph[node_idx], Node::Input | Node::Output) {
+            ctx.block
+                .stmts
+                .push(node_comment(ctx.tir, tir_func, node_idx));
+        }
         if tir_func.graph.neighbors(node_idx).count() == 1
             && tir_func.node_metas[&node_idx].len() == 1
             && let Some(scalar_func) = impls::pervasive_monadic::get_scalar_func(
@@ -738,4 +743,33 @@ fn deown_value(name: impl AsRef<str>, owned_vals: &mut HashMap<String, (&ValueIn
             owned_vals.remove(name);
         }
     }
+}
+
+fn node_comment(
+    tir: &Tir,
+    func: &tir::Function,
+    node_idx: petgraph::stable_graph::NodeIndex,
+) -> Statement {
+    let desc = match &func.graph[node_idx] {
+        // Debug output for constant arrays is long and largely redundant. Just read the span.
+        Node::Constant(_) => "constant".to_owned(),
+        node => format!("{node:?}"),
+    };
+
+    let mut source = String::new();
+    if let Some(&i) = func.spans.get(&node_idx)
+        && let uiua::Span::Code(span) = &tir.spans[i]
+        && let Some(text) = match &span.src {
+            uiua::InputSrc::File(path) => tir.files.get(&**path),
+            uiua::InputSrc::Str(i) => tir.string_inputs.get(*i),
+            _ => None,
+        }
+        && let Some(snippet) = text.get(span.start.byte_pos as usize..span.end.byte_pos as usize)
+    {
+        let snippet = snippet.replace('\n', " ");
+        source = format!("{}:{} `{snippet}` ", span.start.line, span.start.col);
+    }
+
+    let comment = format!("{source}{desc}");
+    Statement::Comment(CommentBuilder::new_with_str(&comment).build())
 }
