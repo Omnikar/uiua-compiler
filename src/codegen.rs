@@ -161,37 +161,32 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 .push(call_stmt("test_output", [addr(out_expr.clone())]));
         }
 
-        if let ValueInfo::Array(array_info) = out_info
-            && let Some(print_fn) = match array_info.element_type() {
-                ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
-                ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_int"),
-                ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_float"),
-                _ => None,
-            }
-        {
-            let rank = array_info.sym_shape().unwrap().len();
+        if let Some((rank, elem_info)) = match out_info {
+            ValueInfo::Scalar(_) => Some((0, out_info)),
+            ValueInfo::Array(array_info) => Some((
+                array_info.sym_shape().unwrap().len(),
+                array_info.element_type(),
+            )),
+            _ => None,
+        } && let Some(print_fn) = match elem_info {
+            ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
+            ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_int"),
+            ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_float"),
+            // TODO: Uncomment this once we have character printing
+            // ValueInfo::Scalar(types::ScalarInfo::Char(_)) => Some("print_arr_char"),
+            _ => None,
+        } {
             main_block.stmts.push(call_stmt(
                 print_fn,
-                [
-                    arrow(dot(out_expr.clone(), "ptr"), "data"),
-                    dot(out_expr.clone(), "dims"),
-                    Expr::UInt(rank as u64),
-                ],
-            ));
-        } else if let ValueInfo::Scalar(scalar_info) = out_info
-            && let Some(fmt_s) = match scalar_info {
-                types::ScalarInfo::Bool(_) => Some("%d\n"),
-                types::ScalarInfo::Int(..) => Some("%lld\n"),
-                types::ScalarInfo::Float(_) => Some("%f\n"),
-                types::ScalarInfo::Char(_) => None,
-            }
-        {
-            main_block.stmts.push(call_stmt(
-                "printf",
-                [
-                    Expr::new_str_lit(EncodingPrefix::None, fmt_s),
-                    out_expr.clone(),
-                ],
+                if rank == 0 {
+                    [addr(out_expr.clone()), Expr::new_null(), Expr::UInt(0)]
+                } else {
+                    [
+                        arrow(dot(out_expr.clone(), "ptr"), "data"),
+                        dot(out_expr.clone(), "dims"),
+                        Expr::UInt(rank as u64),
+                    ]
+                },
             ));
         } else {
             let s = format!("[ {} ]\n", out_info.type_name());
