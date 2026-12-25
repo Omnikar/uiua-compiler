@@ -268,10 +268,30 @@ fn translate_node(uir_node_idx: NodeIndex, tr: &FunctionTranslator) -> Result<()
             impls::translate_function_call(uiua_func, &inputs, ctx, uir_node_idx, tr)?;
         }
         uir::Node::FuncPrim(prim) if let Some(impl_fn) = impls::monadic_prim(*prim) => {
-            let [input_info] = tr.infos([inputs[0]]);
+            let mut input = inputs[0];
+            let [input_info] = tr.infos([input]);
             let output_info = impl_fn(input_info, ctx)?;
+            if let Some(input_scalar) = input_info.scalar_type().map(types::ScalarInfo::erase_known)
+                && let Some(output_scalar) = output_info
+                    .scalar_type()
+                    .map(types::ScalarInfo::erase_known)
+                && let ScalarTypeMatch::Matching(Side::Left, ..) =
+                    try_match_scalar_types(input_scalar, output_scalar)
+            {
+                let mut cast_output_info = input_info.clone();
+                cast_output_info.upcast_scalars(output_scalar);
+                let [(cast_out, _)] = tr.add_node(
+                    tir::Node::TirOp(tir::TirOp::CastNum {
+                        from: input_scalar,
+                        to: output_scalar,
+                    }),
+                    [cast_output_info],
+                    [input],
+                );
+                input = cast_out;
+            }
             let [(output, _)] =
-                tr.add_node(tir::Node::FuncPrim(prim.into()), [output_info], inputs);
+                tr.add_node(tir::Node::FuncPrim(prim.into()), [output_info], [input]);
             tr.associate((uir_node_idx, 0), output);
         }
         uir::Node::FuncPrim(prim) if let Some(impl_fn) = impls::dyadic_prim(*prim) => {
@@ -332,13 +352,26 @@ impl TryFrom<&uiua::Value> for ValueInfo {
                 .elements()
                 .map(Self::try_from)
                 .collect::<Result<Vec<_>, _>>()?;
-            let element_type = data
+
+            let element_type = match data
                 .iter()
                 .cloned()
                 .map(Some)
                 .reduce(|x, y| x?.supertype(&y?))
                 .flatten()
-                .ok_or(UiuaValueError::NoArrayType)?;
+            {
+                Some(typ) => typ,
+                None => ValueInfo::Scalar(match value {
+                    uiua::Value::Byte(_) | uiua::Value::Num(_) => {
+                        types::ScalarInfo::Bool(Some(false))
+                    }
+                    uiua::Value::Char(_) => types::ScalarInfo::Char(Some(0 as char)),
+                    uiua::Value::Box(_) => return Err(UiuaValueError::NoArrayType),
+                    uiua::Value::Complex(_) => {
+                        unimplemented!("Complex numbers are currently not supported")
+                    }
+                }),
+            };
             let mut val = Self::Array(Box::new(types::ArrayInfo::Known {
                 element_type,
                 value: types::ArrayValue { shape, data },
@@ -354,5 +387,193 @@ impl TryFrom<uiua::Value> for ValueInfo {
     type Error = UiuaValueError;
     fn try_from(value: uiua::Value) -> Result<Self, Self::Error> {
         Self::try_from(&value)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+impl Side {
+    fn select<T>(self, lhs: T, rhs: T) -> T {
+        match self {
+            Self::Left => lhs,
+            Self::Right => rhs,
+        }
+    }
+
+    fn place_first<T>(self, lhs: T, rhs: T) -> (T, T) {
+        match self {
+            Self::Left => (lhs, rhs),
+            Self::Right => (rhs, lhs),
+        }
+    }
+}
+enum ScalarTypeMatch {
+    Identical,
+    Matching(Side, types::ScalarInfo, types::ScalarInfo),
+    Mismatched,
+}
+fn try_match_scalar_types(lhs: types::ScalarInfo, rhs: types::ScalarInfo) -> ScalarTypeMatch {
+    use ScalarTypeMatch as Stm;
+    use Side::{Left, Right};
+    use types::ScalarInfo as S;
+    match (lhs, rhs) {
+        (S::Bool(_), S::Bool(_))
+        | (S::Int(_, _), S::Int(_, _))
+        | (S::Float(_), S::Float(_))
+        | (S::Char(_), S::Char(_)) => Stm::Identical,
+        (S::Bool(l), S::Int(_, inf)) => {
+            Stm::Matching(Left, S::Bool(l), S::Int(l.map(i64::from), inf))
+        }
+        (S::Bool(l), S::Float(_)) => Stm::Matching(Left, S::Bool(l), S::Float(l.map(f64::from))),
+        (S::Int(_, inf), S::Bool(r)) => {
+            Stm::Matching(Right, S::Bool(r), S::Int(r.map(i64::from), inf))
+        }
+        (S::Int(l, inf), S::Float(_)) => {
+            Stm::Matching(Left, S::Int(l, inf), S::Float(S::int_to_float(l, inf)))
+        }
+        (S::Float(_), S::Bool(r)) => Stm::Matching(Right, S::Bool(r), S::Float(r.map(f64::from))),
+        (S::Float(_), S::Int(r, inf)) => {
+            Stm::Matching(Right, S::Int(r, inf), S::Float(S::int_to_float(r, inf)))
+        }
+        _ => Stm::Mismatched,
+    }
+}
+
+/// Attempt to insert casts to match scalar types
+fn try_match_types<'a>(
+    func_name: &'static str,
+    (lhs, lhs_info): (&mut TirValue, &mut &'a ValueInfo),
+    (rhs, rhs_info): (&mut TirValue, &mut &'a ValueInfo),
+    tr: &'a FunctionTranslator,
+    ctx: AnalyzeContext,
+) -> Result<(), Error> {
+    use ValueInfo as V;
+    match (*lhs_info, *rhs_info) {
+        (V::Scalar(l), V::Scalar(r)) => match try_match_scalar_types(*l, *r) {
+            ScalarTypeMatch::Identical => return Ok(()),
+            ScalarTypeMatch::Matching(side, from, to) => {
+                let (val, val_info) = side.select((lhs, lhs_info), (rhs, rhs_info));
+                [(*val, *val_info)] = tr.add_node(
+                    tir::TirOp::CastNum { from, to }.into(),
+                    [V::Scalar(to)],
+                    [*val],
+                );
+            }
+            ScalarTypeMatch::Mismatched => ctx.error(ErrorKind::IncompatibleTypes(
+                func_name,
+                l.type_name().into(),
+                r.type_name().into(),
+            ))?,
+        },
+        (V::Scalar(scalar), V::Array(array)) => {
+            let Some(array_scalar_type) = array.scalar_type() else {
+                ctx.error(ErrorKind::IncompatibleTypes(
+                    func_name,
+                    scalar.type_name().into(),
+                    array.type_name(),
+                ))?
+            };
+            match try_match_scalar_types(*scalar, array_scalar_type) {
+                ScalarTypeMatch::Identical => return Ok(()),
+                ScalarTypeMatch::Matching(side, from, to) => match side {
+                    Side::Left => {
+                        [(*lhs, *lhs_info)] = tr.add_node(
+                            tir::TirOp::CastNum { from, to }.into(),
+                            [V::Scalar(to)],
+                            [*lhs],
+                        );
+                    }
+                    Side::Right => {
+                        let mut new_info = rhs_info.clone();
+                        new_info.upcast_scalars(to);
+                        [(*rhs, *rhs_info)] = tr.add_node(
+                            tir::TirOp::CastNum { from, to }.into(),
+                            [new_info],
+                            [*rhs],
+                        );
+                    }
+                },
+                ScalarTypeMatch::Mismatched => ctx.error(ErrorKind::IncompatibleTypes(
+                    func_name,
+                    scalar.type_name().into(),
+                    array.type_name(),
+                ))?,
+            }
+        }
+        (V::Array(_), V::Scalar(_)) => {
+            let mut ctx = ctx;
+            let mut new_input_spans = ctx.input_spans.to_vec();
+            new_input_spans.reverse();
+            ctx.input_spans = &new_input_spans;
+            try_match_types(func_name, (rhs, rhs_info), (lhs, lhs_info), tr, ctx)?;
+        }
+        (V::Array(l), V::Array(r)) => {
+            let Some((lhs_scalar_type, rhs_scalar_type)) = l.scalar_type().zip(r.scalar_type())
+            else {
+                ctx.error(ErrorKind::IncompatibleTypes(
+                    func_name,
+                    l.type_name(),
+                    r.type_name(),
+                ))?
+            };
+            match try_match_scalar_types(lhs_scalar_type, rhs_scalar_type) {
+                ScalarTypeMatch::Identical => return Ok(()),
+                ScalarTypeMatch::Matching(side, from, to) => {
+                    let (val, val_info) = side.select((lhs, lhs_info), (rhs, rhs_info));
+                    let mut new_val_info = val_info.clone();
+                    new_val_info.upcast_scalars(to);
+                    [(*val, *val_info)] = tr.add_node(
+                        tir::TirOp::CastNum { from, to }.into(),
+                        [new_val_info],
+                        [*val],
+                    );
+                }
+                ScalarTypeMatch::Mismatched => ctx.error(ErrorKind::IncompatibleTypes(
+                    func_name,
+                    l.type_name(),
+                    r.type_name(),
+                ))?,
+            }
+        }
+        _ => todo!(),
+    }
+    Ok(())
+}
+
+impl ValueInfo {
+    pub fn upcast_scalars(&mut self, scalar_type: types::ScalarInfo) {
+        use ScalarTypeMatch as Stm;
+        match self {
+            ValueInfo::Scalar(scalar) => {
+                if let Stm::Matching(Side::Left, _, to) =
+                    try_match_scalar_types(*scalar, scalar_type)
+                {
+                    *scalar = to;
+                }
+            }
+            ValueInfo::Array(array) => match &mut **array {
+                types::ArrayInfo::Known {
+                    element_type,
+                    value,
+                } => {
+                    element_type.upcast_scalars(scalar_type);
+                    value
+                        .data
+                        .iter_mut()
+                        .for_each(|x| x.upcast_scalars(scalar_type));
+                }
+                types::ArrayInfo::Ranked { element_type, .. }
+                | types::ArrayInfo::Unranked { element_type, .. } => {
+                    element_type.upcast_scalars(scalar_type);
+                }
+            },
+            ValueInfo::Map(map) => {
+                map.value_type.upcast_scalars(scalar_type);
+            }
+            _ => panic!("Compiler attempted invalid scalar upcast"),
+        }
     }
 }

@@ -118,11 +118,10 @@ impl ValueInfo {
                 (S::Bool(this_val), S::Bool(func_val)) => func_val
                     .is_none_or(|func_val| this_val.is_some_and(|this_val| this_val == func_val)),
                 (S::Int(this_val, this_inf), S::Int(func_val, func_inf)) => {
-                    *func_inf
-                        || !*this_inf
-                            && func_val.is_none_or(|func_val| {
-                                this_val.is_some_and(|this_val| this_val == func_val)
-                            })
+                    (*func_inf == *this_inf)
+                        && func_val.is_none_or(|func_val| {
+                            this_val.is_some_and(|this_val| this_val == func_val)
+                        })
                 }
                 #[expect(clippy::float_cmp)]
                 (S::Float(this_val), S::Float(func_val)) => func_val
@@ -146,12 +145,15 @@ impl ValueInfo {
                     if this_value.shape.len() != func_shape.len() {
                         return None;
                     }
+                    let mut substs = this_element_type.match_monomorphization(func_element_type)?;
                     for (&this_ax, func_ax) in this_value.shape.iter().zip(func_shape) {
-                        if func_ax.as_const() != Some(this_ax.cast_signed()) {
+                        if let Some(var_i) = func_ax.as_single_var() {
+                            substs.push((var_i, this_ax.into()));
+                        } else if func_ax.as_const() != Some(this_ax.cast_signed()) {
                             return None;
                         }
                     }
-                    this_element_type.match_monomorphization(func_element_type)
+                    Some(substs)
                 }
                 (
                     Ai::Ranked {
@@ -168,9 +170,9 @@ impl ValueInfo {
                     }
                     let mut substs = this_element_type.match_monomorphization(func_element_type)?;
                     for (this_ax, func_ax) in this_shape.iter().zip(func_shape) {
-                        if let Some(this_ax) = this_ax.as_const() {
-                            match func_ax.as_const() {
-                                Some(func_ax) if func_ax == this_ax => continue,
+                        if let Some(func_ax) = func_ax.as_const() {
+                            match this_ax.as_const() {
+                                Some(this_ax) if func_ax == this_ax => continue,
                                 _ => return None,
                             }
                         }
@@ -207,7 +209,19 @@ impl ValueInfo {
                     value,
                 } => types::ArrayInfo::Ranked {
                     element_type: add_substs(element_type.func_supertype()?),
-                    shape: value.shape.iter().copied().map(Into::into).collect(),
+                    shape: value
+                        .shape
+                        .iter()
+                        .map(|&ax| {
+                            if ax == 1 {
+                                ax.into()
+                            } else {
+                                let var = Expr::new_var();
+                                substs.push((var.as_single_var().unwrap(), ax.into()));
+                                var
+                            }
+                        })
+                        .collect(),
                 },
                 types::ArrayInfo::Ranked {
                     element_type,
@@ -217,8 +231,8 @@ impl ValueInfo {
                     shape: shape
                         .iter()
                         .map(|ax| {
-                            // Replace all unknown axes with brand new variables
-                            if ax.as_const().is_some() {
+                            // Replace all non-fixed axes with brand new variables
+                            if let Some(1) = ax.as_const() {
                                 ax.clone()
                             } else {
                                 let var = Expr::new_var();

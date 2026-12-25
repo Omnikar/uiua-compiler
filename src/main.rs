@@ -13,11 +13,16 @@ mod tir;
 mod data_flow;
 /// Static analysis of type, rank, and shape
 mod analysis;
+/// Generation of C code
+mod codegen;
+/// Invocation of the system C compiler to produce a final binary
+mod invoke_c_compiler;
 
 #[cfg(feature = "lsp")]
 mod lsp;
 
 use clap::Parser;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
@@ -33,13 +38,21 @@ enum Args {
 #[derive(clap::Args, Debug)]
 struct CompileArgs {
     #[arg(help = "Input file path (- for stdin)")]
-    filepath: String,
+    filepath: PathBuf,
     #[arg(short, help = "Output file path")]
-    output: Option<String>,
-    // TODO: Eventually change the default to executable
+    output: Option<PathBuf>,
     // TODO: Infer based on output filename extension when not provided
-    #[arg(long, value_enum, default_value_t = EmitFormat::Uir)]
+    #[arg(long, value_enum, default_value_t = EmitFormat::Bin)]
     emit: EmitFormat,
+    #[arg(
+        long = "cc-arg",
+        value_name = "ARG",
+        action = clap::ArgAction::Append,
+        allow_hyphen_values = true,
+        conflicts_with = "emit",
+        help = "Pass an argument to the C compiler",
+    )]
+    cc_args: Vec<OsString>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -58,8 +71,8 @@ enum EmitFormat {
     Dot,
     Uir,
     Tir,
-    LlvmIr,
-    Executable,
+    C,
+    Bin,
 }
 impl std::fmt::Display for EmitFormat {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -118,6 +131,7 @@ enum LoweringState {
     Uasm(Box<uiua::Assembly>),
     Uir(Box<uir::Uir>),
     Tir(Box<tir::Tir>),
+    C(tamago::Scope),
     Dot(String),
 }
 impl LoweringState {
@@ -127,6 +141,7 @@ impl LoweringState {
             Self::Uasm(_) => EmitFormat::Uasm,
             Self::Uir(_) => EmitFormat::Uir,
             Self::Tir(_) => EmitFormat::Tir,
+            Self::C(_) => EmitFormat::C,
             Self::Dot(_) => EmitFormat::Dot,
         }
     }
@@ -176,9 +191,11 @@ impl LoweringState {
                 Self::Dot(result)
             }
             (Ls::Uir(uir), Ef::Tir) => Ls::Tir(Box::new(analysis::construct_tir(uir)?)),
+            (Ls::Tir(tir), Ef::C) => Ls::C(codegen::tir_to_c(tir)),
             (Ls::Ua(_) | Ls::UaStr(_), ef) => self.convert_to(Ef::Uasm)?.convert_to(ef)?,
             (Ls::Uasm(_), ef) => self.convert_to(Ef::Uir)?.convert_to(ef)?,
             (Ls::Uir(_), ef) => self.convert_to(Ef::Tir)?.convert_to(ef)?,
+            (Ls::Tir(_), ef) => self.convert_to(Ef::C)?.convert_to(ef)?,
             _ => return Err(ProgramError::InvalidConversion(self.cur_format(), format)),
         })
     }
@@ -196,6 +213,9 @@ impl LoweringState {
             Ls::Tir(tir) => {
                 writeln!(output, "{tir}")?;
             }
+            Ls::C(c) => {
+                write!(output, "{c}")?;
+            }
             Ls::Dot(s) => {
                 writeln!(output, "{s}")?;
             }
@@ -205,8 +225,7 @@ impl LoweringState {
 }
 
 fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
-    let filepath = args.filepath;
-    let path = PathBuf::from(&filepath);
+    let path = args.filepath;
     let mut state = match path.extension() {
         Some(ext) if ext == "ua" => LoweringState::Ua(path.clone()),
         Some(ext) if ext == "uasm" => {
@@ -223,7 +242,7 @@ fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
             let tir: tir::Tir = ron::from_str(&tir_text)?;
             LoweringState::Tir(Box::new(tir))
         }
-        None if filepath == "-" => {
+        None if path.as_os_str() == "-" => {
             let mut ua_text = String::new();
             std::io::stdin().read_to_string(&mut ua_text)?;
             LoweringState::UaStr(ua_text)
@@ -235,18 +254,28 @@ fn run_compiler(args: CompileArgs) -> Result<(), ProgramError> {
         }
     };
 
-    state = state.convert_to(args.emit)?;
-
-    let mut output: Box<dyn Write> = if let Some(filename) = &args.output {
-        Box::new(std::fs::File::create(filename)?)
-    } else if args.emit == EmitFormat::Executable {
-        let filename = path.file_stem().unwrap();
-        Box::new(std::fs::File::create(filename)?)
+    if let EmitFormat::Bin = args.emit {
+        let LoweringState::C(scope) = state.convert_to(EmitFormat::C)? else {
+            unreachable!()
+        };
+        let output_path = args.output.as_deref().unwrap_or("a.out".as_ref());
+        let c_text = scope.to_string();
+        invoke_c_compiler::compile_c(&c_text, output_path, args.cc_args)?;
+        Ok(())
     } else {
-        Box::new(std::io::stdout())
-    };
+        state = state.convert_to(args.emit)?;
 
-    state.write_output(&mut output)
+        let mut output: Box<dyn Write> = if let Some(filename) = &args.output {
+            Box::new(std::fs::File::create(filename)?)
+        } else if args.emit == EmitFormat::Bin {
+            let filename = path.file_stem().unwrap();
+            Box::new(std::fs::File::create(filename)?)
+        } else {
+            Box::new(std::io::stdout())
+        };
+
+        state.write_output(&mut output)
+    }
 }
 
 fn run() -> Result<(), ProgramError> {

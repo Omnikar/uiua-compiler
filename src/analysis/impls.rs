@@ -1,5 +1,6 @@
 mod pervasive_monadic;
 mod pervasive_dyadic;
+mod array_monadic;
 mod func;
 
 use super::{AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, ValueInfo, types};
@@ -11,9 +12,11 @@ pub use func::translate_function_call;
 
 pub type MonadicImplFn = fn(&ValueInfo, AnalyzeContext) -> Result<ValueInfo, Error>;
 pub fn monadic_prim(prim: uir::Prim) -> Option<MonadicImplFn> {
+    use array_monadic as am;
     use pervasive_monadic as pm;
     Some(match prim {
         uir::Prim::Prim(prim) => match prim {
+            // Pervasive
             Pr::Not => pm::not,
             Pr::Sign => pm::sign,
             Pr::Neg => pm::negate,
@@ -30,6 +33,15 @@ pub fn monadic_prim(prim: uir::Prim) -> Option<MonadicImplFn> {
             Pr::Floor => pm::floor,
             Pr::Ceil => pm::ceiling,
             Pr::Round => pm::round,
+            // Array
+            Pr::Len => am::length,
+            Pr::Shape => am::shape,
+            Pr::Range => am::range,
+            Pr::First => am::first,
+            Pr::Rise => am::rise,
+            Pr::Fall => am::fall,
+            Pr::Classify => am::classify,
+            Pr::Occurrences => am::occurrences,
             _ => return None,
         },
         uir::Prim::Impl(impl_prim) => match impl_prim {

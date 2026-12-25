@@ -22,26 +22,26 @@ petgraph = "0.8.3"
 rand = "0.10.2"
 
 # Serialization
+include_dir = { version = "0.7.4", features = ["glob"] }
 regex = "1"
 ron = "0.12.2"
 serde = "1"
 serde_with = "3"
+tempfile = "3"
 
 # Compilation
-# inkwell = { version = "0.10.0", features = ["llvm22-1"] }
+tamago = { git = "https://github.com/Omnikar/tamago", branch = "block-statement" }
 uiua = { git = "https://github.com/Omnikar/uiua", branch = "ron-compatible", default-features = false, features = ["native_sys"] }
-
-# libffi-sys = { version = "3.3.3", features = ["system"] }
 
 # LSP
 axum = { version = "0.8.9", features = ["ws"], optional = true }
 lsp-server = { version = "0.10.0", optional = true }
 lsp-textdocument = { version = "0.5.0", optional = true }
 lsp-types = { version = "0.97.0", optional = true }
-open = { version = "5.4.5", optional = true }
+open = { version = "5", optional = true }
 serde_json = { version = "1", optional = true }
 strip-ansi-escapes = { version = "0.2.1", optional = true }
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"], optional = true }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"], optional = true }
 
 [build-dependencies]
 anyhow = { version = "1", optional = true }
@@ -50,6 +50,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 sha2 = { version = "0.11.3", optional = true }
 toml = { version = "1", optional = true }
 ureq = { version = "3", optional = true }
+walkdir = "3"
 
 [features]
 default = ["lsp"]
