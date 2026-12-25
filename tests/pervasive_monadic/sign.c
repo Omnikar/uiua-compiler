@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "../decls.h"
 DECL_DATA(bool, bool);
 DECL_ARR(bool, 1);
@@ -21,7 +23,5 @@ OUTPUT(arr1_int, arr)
 OUTPUT(arr1_int, arr)
     assert(arr.dims[0] = 10);
     int64_t correct[10] = {-1, 1, 0, 0, 0, -1, 1, 0, 0, 0};
-    for (int i = 0; i < 10; i++) {
-        assert(arr.ptr->data[i] == correct[i]);
-    }
+    assert(memcmp(correct, arr.ptr, 10 * sizeof(uint32_t)));
 END
