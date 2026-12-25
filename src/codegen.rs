@@ -160,6 +160,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 .stmts
                 .push(call_stmt("test_output", [addr(out_expr.clone())]));
         }
+
         if let Some((rank, elem_info)) = match out_info {
             ValueInfo::Scalar(_) => Some((0, out_info)),
             ValueInfo::Array(array_info) => Some((
