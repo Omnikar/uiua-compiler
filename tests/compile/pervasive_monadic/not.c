@@ -1,4 +1,4 @@
-#include "../../decls.h"
+#include "../decls.h"
 BEGIN
 OUTPUT(bool, val) assert(val == 1);
 OUTPUT(bool, val) assert(val == 0);

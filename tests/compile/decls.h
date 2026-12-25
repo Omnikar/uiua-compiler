@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../runtime/exception.h"
+#include "../../runtime/exception.h"
 
 #define BEGIN \
   static int test_output_idx = __COUNTER__ + 1; \
