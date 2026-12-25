@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 const UIUAC: &str = env!("CARGO_BIN_EXE_uiuac");
 
 macro_rules! compile_tests {
-    ($dir:ident; $($name:ident$(($status:expr))?),+$(,)?) => {
+    ($($name:ident, $ua_path:expr, $c_path:expr;)*) => {
         $(
             #[test]
             fn $name() {
@@ -11,25 +11,11 @@ macro_rules! compile_tests {
                 let compile_success = Command::new(UIUAC)
                     .env("UIUAC_INSERT_TEST_OUTPUTS", "1")
                     .arg("compile")
-                    .arg(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/tests/",
-                        stringify!($dir),
-                        "/",
-                        stringify!($name),
-                        ".ua",
-                    ))
+                    .arg($ua_path)
                     .arg("-o")
                     .arg(bin_path)
                     .arg("--cc-arg")
-                    .arg(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/tests/",
-                        stringify!($dir),
-                        "/",
-                        stringify!($name),
-                        ".c",
-                    ))
+                    .arg($c_path)
                     .status()
                     .unwrap()
                     .success();
@@ -43,21 +29,10 @@ macro_rules! compile_tests {
                     .wait_with_output()
                     .unwrap();
                 let stderr = String::from_utf8_lossy(&run_result.stderr);
-                #[allow(unused)]
-                let mut expected_status = 0;
-                $(expected_status = $status;)?
-                assert_eq!(run_result.status.code(), Some(expected_status), "{stderr}");
+                assert!(run_result.status.success(), "{stderr}");
             }
         )+
     };
 }
 
-compile_tests! {
-    pervasive_monadic;
-    not, sign, negate, abs,
-}
-
-compile_tests! {
-    array_monadic;
-    len, shape, range, first, first_err(1)
-}
+include!(concat!(env!("OUT_DIR"), "/compile_tests.rs"));

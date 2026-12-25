@@ -1,4 +1,4 @@
-#include "../decls.h"
+#include "../../decls.h"
 DECL_ARR(int64_t, 1);
 DECL_ARR(arr1_int64_t, 1);
 BEGIN

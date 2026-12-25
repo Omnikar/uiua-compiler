@@ -1,5 +1,4 @@
-#include <string.h>
-#include "../decls.h"
+#include "../../decls.h"
 DECL_ARR(uint32_t, 1);
 BEGIN
 OUTPUT(arr1_uint32_t, arr)

@@ -1,10 +1,59 @@
 fn main() {
+    generate_compile_tests();
+
     #[cfg(feature = "lsp")]
     if let Err(err) = fetch_externals::fetch_externals() {
         for err_line in err.to_string().lines() {
             println!("cargo::error={err_line}");
         }
     }
+}
+
+fn generate_compile_tests() {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    let compile_tests_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("compile");
+
+    println!(
+        "cargo::rerun-if-changed={}",
+        compile_tests_dir.to_str().unwrap()
+    );
+
+    let mut tests = HashMap::<String, (Option<String>, Option<String>)>::new();
+    for entry in walkdir::WalkDir::new(compile_tests_dir) {
+        let path = entry.unwrap().into_path();
+        if path.is_file()
+            && let Some(ext) = path.extension()
+            && (ext == "ua" || ext == "c")
+            && let Some(stem) = path.file_stem()
+            && let stem = stem.to_string_lossy()
+        {
+            let path_s = path.to_str().unwrap_or_else(|| {
+                panic!("Non UTF-8 compile test path: {:?}", path.to_string_lossy())
+            });
+            let entry = tests.entry(stem.into_owned()).or_default();
+            if ext == "ua" {
+                entry.0 = Some(path_s.to_owned());
+            } else {
+                entry.1 = Some(path_s.to_owned());
+            };
+        }
+    }
+
+    let inner = tests
+        .into_iter()
+        .map(|(test_name, (ua_path, c_path))| {
+            let (ua_path, c_path) = ua_path
+                .zip(c_path)
+                .unwrap_or_else(|| panic!("Missing test files for test `{test_name}`"));
+            format!("    {test_name}, {ua_path:?}, {c_path:?};\n")
+        })
+        .collect::<String>();
+    let generated = format!("compile_tests! {{\n{inner}}}\n");
+    let out_path = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("compile_tests.rs");
+    std::fs::write(out_path, generated).unwrap();
 }
 
 #[cfg(feature = "lsp")]

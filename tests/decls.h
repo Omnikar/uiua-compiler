@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
 #include "../runtime/exception.h"
 
 #define BEGIN \
@@ -25,6 +27,7 @@
   } \
   void test_finish() { \
     assert(test_output_idx == __COUNTER__); \
+    exit(0); \
   }
 
 #define DECL_ARR(type, rank) \

@@ -1,4 +1,4 @@
-#include "../decls.h"
+#include "../../decls.h"
 BEGIN
 OUTPUT(struct uiua_exception, err)
     assert(err.kind == INDEX_OOB);
