@@ -2,7 +2,7 @@ use tamago::{Block, EncodingPrefix, Expr, IfBuilder, Statement, Switch, Type, Un
 
 use crate::codegen::{
     CompileContext, ExceptionContext,
-    utils::{arrow, assign, call_stmt, cast, dot, ident, malloc, sizeof},
+    utils::{arrow, assign, call_stmt, dot, ident, malloc, sizeof},
 };
 
 pub enum ExceptionKind {
