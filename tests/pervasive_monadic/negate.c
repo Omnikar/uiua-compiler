@@ -38,6 +38,6 @@ OUTPUT(arr1_arr1_int, arr)
     assert(arr.ptr->data[1].ptr->data[1] == 0);
 OUTPUT(arr1_char32, arr)
     assert(arr.dims[0] = 10);
-    uint32_t correct[10] = U"Ab.*!Yz¬∫😈";
-    assert(memcmp(correct, arr.ptr, 10 * sizeof(uint32_t)));
+    uint32_t correct[] = U"Ab.*!Yz¬∫😈";
+    assert(!memcmp(correct, arr.ptr->data, sizeof(correct)));
 END

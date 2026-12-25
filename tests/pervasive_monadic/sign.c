@@ -22,6 +22,6 @@ OUTPUT(arr1_int, arr)
     assert(arr.ptr->data[2] == -1);
 OUTPUT(arr1_int, arr)
     assert(arr.dims[0] = 10);
-    int64_t correct[10] = {-1, 1, 0, 0, 0, -1, 1, 0, 0, 0};
-    assert(memcmp(correct, arr.ptr, 10 * sizeof(uint32_t)));
+    int64_t correct[] = {-1, 1, 0, 0, 0, -1, 1, 0, 0, 0};
+    assert(!memcmp(correct, arr.ptr->data, sizeof(correct)));
 END
