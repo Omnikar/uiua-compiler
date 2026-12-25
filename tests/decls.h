@@ -27,14 +27,11 @@
     assert(test_output_idx == __COUNTER__); \
   }
 
-#define DECL_DATA(type, name) \
-  typedef struct data_##name { \
-    atomic_size_t rc; \
-    type data[]; \
-  } data_##name;
-
-#define DECL_ARR(name, rank) \
-  typedef struct arr##rank##_##name { \
-    const data_##name* ptr; \
+#define DECL_ARR(type, rank) \
+  typedef struct arr##rank##_##type { \
+    const struct { \
+      atomic_size_t rc; \
+      type data[]; \
+    }* ptr; \
     size_t dims[rank]; \
-  } arr##rank##_##name;
+  } arr##rank##_##type;
