@@ -7,7 +7,7 @@ struct uiua_exception {
         INDEX_OOB,
         SHAPE_MISMATCH,
     } kind;
-    char *source_file;
+    char* source_file;
     size_t line;
     size_t col;
     union {
