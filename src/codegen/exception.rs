@@ -89,7 +89,7 @@ impl Exception {
             ))
             .statement(assign(
                 Expr::new_unary(return_status_expr, UnaryOp::Deref),
-                cast(exception_type, self.expr()),
+                Expr::new_compound_literal(exception_type, self.expr()),
             ))
             .build();
         ctx.with_block(&mut block).invk_destrs(ex_ctx.owned_vals);

@@ -30,7 +30,7 @@ serde_with = "3"
 tempfile = "3"
 
 # Compilation
-tamago = { git = "https://github.com/Omnikar/tamago", branch = "block-statement" }
+tamago = { git = "https://github.com/ishaan-sen/tamago", branch = "trailing-comma" }
 uiua = { git = "https://github.com/Omnikar/uiua", branch = "ron-compatible", default-features = false, features = ["native_sys"] }
 
 # LSP

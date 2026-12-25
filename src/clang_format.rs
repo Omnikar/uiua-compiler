@@ -6,8 +6,11 @@ const CONFIG: &str = "{
     ColumnLimit: 100, \
     IndentWidth: 2, \
     ContinuationIndentWidth: 2, \
-    AlignAfterOpenBracket: BlockIndent, \
+    Cpp11BracedListStyle: false, \
+    AlignAfterOpenBracket: false, \
     BinPackParameters: false, \
+    BinPackArguments: false, \
+    AllowAllArgumentsOnNextLine: false, \
     AllowAllParametersOfDeclarationOnNextLine: false, \
     DerivePointerAlignment: false, \
     PointerAlignment: Left
