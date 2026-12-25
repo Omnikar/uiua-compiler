@@ -1,9 +1,13 @@
+#include <string.h>
+
 #include "../decls.h"
 DECL_DATA(int64_t, int);
 DECL_ARR(int, 1);
 DECL_ARR(int, 2);
 DECL_DATA(arr1_int, arr1_int);
 DECL_ARR(arr1_int, 1);
+DECL_DATA(uint32_t, char32);
+DECL_ARR(char32, 1);
 BEGIN
 OUTPUT(int64_t, val)
     assert(val == -1);
@@ -32,4 +36,8 @@ OUTPUT(arr1_arr1_int, arr)
     assert(arr.ptr->data[1].dims[0] == 2);
     assert(arr.ptr->data[1].ptr->data[0] == -4);
     assert(arr.ptr->data[1].ptr->data[1] == 0);
+OUTPUT(arr1_char32, arr)
+    assert(arr.dims[0] = 10);
+    uint32_t correct[] = U"Ab.*!Yz¬∫😈";
+    assert(!memcmp(correct, arr.ptr->data, sizeof(correct)));
 END

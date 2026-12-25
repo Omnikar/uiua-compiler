@@ -5,8 +5,8 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            arrow, assign, call, cast, counting_for, dot, elem_count, gt, ident, index, init_arr,
-            lt, memcpy, mul, size_t, sizeof, sub, var,
+            add, arrow, assign, call, cast, counting_for, dot, elem_count, gt, gte, ident, index,
+            init_arr, lt, lte, memcpy, mul, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types::ScalarInfo},
@@ -52,13 +52,19 @@ pub fn get_scalar_func<'a>(
                         expr
                     }
                 }
-                ScalarInfo::Char(_) => todo!(),
+                ScalarInfo::Char(_) => sub(is_capital(expr.clone()), is_lowercase(expr)),
             })
         }
         N::FuncPrim(P::Prim(Pr::Neg)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Int(..) | ScalarInfo::Float(_) => Expr::new_unary(expr, UnaryOp::Neg),
-                ScalarInfo::Char(_) => todo!(),
+                ScalarInfo::Char(_) => add(
+                    expr.clone(),
+                    mul(
+                        sub(is_capital(expr.clone()), is_lowercase(expr)),
+                        Expr::Int(32),
+                    ),
+                ),
                 _ => unreachable!(),
             })
         }
@@ -74,7 +80,7 @@ pub fn get_scalar_func<'a>(
                 ScalarInfo::Bool(_) => expr,
                 ScalarInfo::Int(..) => call("imaxabs", [expr]),
                 ScalarInfo::Float(_) => call("fabs", [expr]),
-                ScalarInfo::Char(_) => todo!(),
+                ScalarInfo::Char(_) => sub(expr.clone(), mul(is_lowercase(expr), Expr::Int(32))),
             })
         }
         N::FuncPrim(P::Prim(Pr::Sqrt)) => {
@@ -212,4 +218,19 @@ pub fn pervasive_monadic_new_alloc_impl(
         ValueInfo::Struct(_) => todo!(),
         ValueInfo::Enum(_) => todo!(),
     }
+}
+
+fn is_capital(expr: Expr) -> Expr {
+    Expr::new_binary(
+        gte(expr.clone(), Expr::Char('A')),
+        BinOp::And,
+        lte(expr, Expr::Char('Z')),
+    )
+}
+fn is_lowercase(expr: Expr) -> Expr {
+    Expr::new_binary(
+        gte(expr.clone(), Expr::Char('a')),
+        BinOp::And,
+        lte(expr, Expr::Char('z')),
+    )
 }

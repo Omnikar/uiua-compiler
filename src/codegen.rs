@@ -160,7 +160,6 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 .stmts
                 .push(call_stmt("test_output", [addr(out_expr.clone())]));
         }
-
         if let Some((rank, elem_info)) = match out_info {
             ValueInfo::Scalar(_) => Some((0, out_info)),
             ValueInfo::Array(array_info) => Some((
@@ -172,8 +171,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
             ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
             ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_int"),
             ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_float"),
-            // TODO: Uncomment this once we have character printing
-            // ValueInfo::Scalar(types::ScalarInfo::Char(_)) => Some("print_arr_char"),
+            ValueInfo::Scalar(types::ScalarInfo::Char(_)) => Some("print_arr_char"),
             _ => None,
         } {
             main_block.stmts.push(call_stmt(
