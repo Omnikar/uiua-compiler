@@ -372,10 +372,10 @@ impl TryFrom<&uiua::Value> for ValueInfo {
                     }
                 }),
             };
-            let mut val = Self::Array(Box::new(types::ArrayInfo::Known {
+            let mut val = Self::from(types::ArrayInfo::Known {
                 element_type,
                 value: types::ArrayValue { shape, data },
-            }));
+            });
             if let Some(scalar_type) = val.scalar_type() {
                 val.upcast_scalars(scalar_type);
             }
@@ -554,7 +554,7 @@ impl ValueInfo {
                     *scalar = to;
                 }
             }
-            ValueInfo::Array(array) => match &mut **array {
+            ValueInfo::Array(array) => match Rc::make_mut(array) {
                 types::ArrayInfo::Known {
                     element_type,
                     value,
@@ -571,7 +571,7 @@ impl ValueInfo {
                 }
             },
             ValueInfo::Map(map) => {
-                map.value_type.upcast_scalars(scalar_type);
+                Rc::make_mut(map).value_type.upcast_scalars(scalar_type);
             }
             _ => panic!("Compiler attempted invalid scalar upcast"),
         }

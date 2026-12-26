@@ -143,11 +143,27 @@ pub fn demote_known_shape(known_shape: &[usize]) -> Vec<Expr> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ValueInfo {
     Scalar(types::ScalarInfo),
-    Array(Box<types::ArrayInfo>),
-    Map(Box<types::MapInfo>),
+    Array(Rc<types::ArrayInfo>),
+    Map(Rc<types::MapInfo>),
     Struct(types::StructInfo),
     Enum(types::EnumInfo),
     // TODO: File handles, etc?
+}
+
+impl From<types::ScalarInfo> for ValueInfo {
+    fn from(value: types::ScalarInfo) -> Self {
+        Self::Scalar(value)
+    }
+}
+impl From<types::ArrayInfo> for ValueInfo {
+    fn from(value: types::ArrayInfo) -> Self {
+        Self::Array(Rc::new(value))
+    }
+}
+impl From<types::MapInfo> for ValueInfo {
+    fn from(value: types::MapInfo) -> Self {
+        Self::Map(Rc::new(value))
+    }
 }
 
 impl ValueInfo {
@@ -223,7 +239,7 @@ impl ValueInfo {
             }
 
             (Self::Array(lhs), Self::Array(rhs)) => {
-                lhs.supertype(rhs).map(Box::new).map(Self::Array)
+                lhs.supertype(rhs).map(Rc::new).map(Self::Array)
             }
             _ => None,
         }

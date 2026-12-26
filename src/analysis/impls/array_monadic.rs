@@ -24,7 +24,7 @@ pub fn length(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo,
 
 #[expect(clippy::unnecessary_wraps)]
 pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
-    Ok(V::Array(Box::new(match input_info {
+    Ok(V::from(match input_info {
         V::Scalar(_) => A::Known {
             element_type: V::BOOL,
             value: types::ArrayValue {
@@ -61,11 +61,11 @@ pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, 
         V::Map(_) => todo!(),
         V::Struct(_) => todo!(),
         V::Enum(_) => todo!(),
-    })))
+    }))
 }
 
 pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
-    Ok(V::Array(Box::new(match input_info {
+    Ok(V::from(match input_info {
         V::Scalar(scalar) => match scalar {
             S::Bool(val) => match val {
                 Some(val) => A::Known {
@@ -170,7 +170,7 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
         V::Map(_) => todo!(),
         V::Struct(_) => todo!(),
         V::Enum(_) => todo!(),
-    })))
+    }))
 }
 
 pub fn first(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
@@ -187,13 +187,13 @@ pub fn first(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                     Ok(if value.shape.len() == 1 {
                         value.data[0].clone()
                     } else {
-                        ValueInfo::Array(Box::new(A::Known {
+                        V::from(A::Known {
                             element_type: element_type.clone(),
                             value: types::ArrayValue {
                                 shape: value.shape[1..].to_vec(),
                                 data: value.data[..value.shape[1..].iter().product()].to_vec(),
                             },
-                        }))
+                        })
                     })
                 }
             }
@@ -207,10 +207,10 @@ pub fn first(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                     Ok(if shape.len() == 1 {
                         element_type.clone()
                     } else {
-                        ValueInfo::Array(Box::new(A::Ranked {
+                        V::from(A::Ranked {
                             element_type: element_type.clone(),
                             shape: shape[1..].to_vec(),
-                        }))
+                        })
                     })
                 }
             }
@@ -230,10 +230,10 @@ pub fn row_annotator(
     Ok(match input_info {
         V::Scalar(_) => V::Scalar(S::Bool(Some(false))),
         V::Array(array) => match array.sym_shape().as_deref() {
-            Some([len, ..]) => V::Array(Box::new(A::Ranked {
+            Some([len, ..]) => V::from(A::Ranked {
                 element_type: V::INT,
                 shape: vec![len.clone()],
-            })),
+            }),
             _ => ctx.error(ErrorKind::Unranked(func_name))?,
         },
         V::Map(_) => todo!(),

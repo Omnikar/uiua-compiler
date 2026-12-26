@@ -62,13 +62,13 @@ pub fn shape(
             ctx.block.stmts.push(assign(
                 out_expr,
                 constant(
-                    &ValueInfo::Array(Box::new(types::ArrayInfo::Known {
+                    &ValueInfo::from(types::ArrayInfo::Known {
                         element_type: ValueInfo::Scalar(types::ScalarInfo::Bool(Some(false))),
                         value: types::ArrayValue {
                             shape: vec![0],
                             data: Vec::new(),
                         },
-                    })),
+                    }),
                     ctx.type_cache,
                     ctx.scope,
                 ),
