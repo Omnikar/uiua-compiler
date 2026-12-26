@@ -179,10 +179,10 @@ fn pervasive_dyadic_rec(
                         })
                         .collect::<Result<Vec<_>, _>>()?,
                 };
-                ValueInfo::Array(Box::new(types::ArrayInfo::Known {
+                V::from(types::ArrayInfo::Known {
                     element_type,
                     value,
-                }))
+                })
             }
             types::ArrayInfo::Ranked {
                 element_type,
@@ -192,10 +192,10 @@ fn pervasive_dyadic_rec(
                     array_side.place_first(element_type, scalar_info);
                 let element_type =
                     pervasive_dyadic_rec(lhs_element_type, rhs_element_type, scalar_func.clone())?;
-                ValueInfo::Array(Box::new(types::ArrayInfo::Ranked {
+                V::from(types::ArrayInfo::Ranked {
                     element_type,
                     shape: shape.clone(),
-                }))
+                })
             }
             types::ArrayInfo::Unranked {
                 element_type,
@@ -206,11 +206,11 @@ fn pervasive_dyadic_rec(
                     array_side.place_first(element_type, scalar_info);
                 let element_type =
                     pervasive_dyadic_rec(lhs_element_type, rhs_element_type, scalar_func.clone())?;
-                ValueInfo::Array(Box::new(types::ArrayInfo::Unranked {
+                V::from(types::ArrayInfo::Unranked {
                     element_type,
                     shape_prefix: shape_prefix.clone(),
                     shape_suffix: shape_suffix.clone(),
-                }))
+                })
             }
         },
         (V::Map(map), scalar_info @ V::Scalar(_), map_side, _)
@@ -219,12 +219,12 @@ fn pervasive_dyadic_rec(
                 map_side.place_first(&map.value_type, scalar_info);
             let value_type =
                 pervasive_dyadic_rec(lhs_element_type, rhs_element_type, scalar_func.clone())?;
-            ValueInfo::Map(Box::new(types::MapInfo {
+            V::from(types::MapInfo {
                 key_type: map.key_type.clone(),
                 value_type,
-            }))
+            })
         }
-        (ValueInfo::Array(l_array), ValueInfo::Array(r_array), ..) => {
+        (V::Array(l_array), V::Array(r_array), ..) => {
             let lhs_shape = l_array.sym_shape().unwrap();
             let rhs_shape = r_array.sym_shape().unwrap();
             let mut new_shape = Vec::new();
@@ -256,10 +256,10 @@ fn pervasive_dyadic_rec(
             let element_type =
                 pervasive_dyadic_rec(l_array.element_type(), r_array.element_type(), scalar_func)?;
 
-            ValueInfo::Array(Box::new(types::ArrayInfo::Ranked {
+            V::from(types::ArrayInfo::Ranked {
                 element_type,
                 shape: new_shape,
-            }))
+            })
         }
         _ => todo!(),
     };

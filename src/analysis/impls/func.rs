@@ -203,7 +203,7 @@ impl ValueInfo {
                 types::ScalarInfo::Float(_) => types::ScalarInfo::Float(None),
                 types::ScalarInfo::Char(_) => types::ScalarInfo::Char(None),
             }),
-            Self::Array(array_info) => Self::Array(Box::new(match &**array_info {
+            Self::Array(array_info) => Self::from(match &**array_info {
                 types::ArrayInfo::Known {
                     element_type,
                     value,
@@ -243,11 +243,11 @@ impl ValueInfo {
                         .collect(),
                 },
                 types::ArrayInfo::Unranked { .. } => return None,
-            })),
-            Self::Map(map_info) => Self::Map(Box::new(types::MapInfo {
+            }),
+            Self::Map(map_info) => Self::from(types::MapInfo {
                 key_type: add_substs(map_info.key_type.func_supertype()?),
                 value_type: add_substs(map_info.value_type.func_supertype()?),
-            })),
+            }),
             Self::Struct(struct_info) => Self::Struct(types::StructInfo {
                 fields: struct_info
                     .fields
@@ -281,7 +281,7 @@ impl ValueInfo {
 
     pub fn instantiate_vars(&self, subst_cache: &mut HashMap<usize, Expr>) -> Self {
         match self {
-            Self::Array(array_info) => Self::Array(Box::new(match &**array_info {
+            Self::Array(array_info) => Self::from(match &**array_info {
                 ai @ types::ArrayInfo::Known { .. } => ai.clone(),
                 types::ArrayInfo::Ranked {
                     element_type,
@@ -308,11 +308,11 @@ impl ValueInfo {
                         .map(|ax| ax.instantiate_vars(subst_cache))
                         .collect(),
                 },
-            })),
-            Self::Map(map_info) => Self::Map(Box::new(types::MapInfo {
+            }),
+            Self::Map(map_info) => Self::from(types::MapInfo {
                 key_type: map_info.key_type.instantiate_vars(subst_cache),
                 value_type: map_info.value_type.instantiate_vars(subst_cache),
-            })),
+            }),
             _ => self.clone(),
         }
     }
