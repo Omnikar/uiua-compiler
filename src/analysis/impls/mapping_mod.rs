@@ -22,13 +22,19 @@ pub fn rows(
         .iter()
         .map(|&input_info| {
             Ok::<_, Error>(match input_info {
-                ValueInfo::Array(array_info) => {
-                    let (n_rows, row_array_info) = array_info
-                        .split_first_axis()
-                        .ok_or_else(|| ctx.make_error(ErrorKind::Unranked("rows")))?;
-                    (Some(n_rows), row_array_info)
-                }
-                _ => (None, input_info.clone()),
+                ValueInfo::Scalar(_) => (None, input_info.clone()),
+                ValueInfo::Array(array_info) => match array_info.sym_shape().as_deref() {
+                    Some([len, rest @ ..]) => (
+                        Some(len.clone()),
+                        ValueInfo::from(ArrayInfo::Ranked {
+                            element_type: array_info.element_type().clone(),
+                            shape: rest.to_vec(),
+                        }),
+                    ),
+                    Some(_) => (None, input_info.clone()),
+                    None => ctx.error(ErrorKind::Unranked("rows"))?,
+                },
+                _ => todo!(),
             })
         })
         .enumerate()

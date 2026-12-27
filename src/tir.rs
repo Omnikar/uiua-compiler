@@ -553,40 +553,6 @@ pub mod types {
                 _ => todo!(),
             }
         }
-
-        pub fn split_first_axis(&self) -> Option<(Expr, ValueInfo)> {
-            Some(match self {
-                Self::Known {
-                    element_type,
-                    value,
-                } => (
-                    value.shape[0].into(),
-                    match value.shape.len() {
-                        1 => element_type.clone(),
-                        2.. => ValueInfo::from(Self::Ranked {
-                            element_type: element_type.clone(),
-                            shape: value.shape[1..].iter().copied().map(Expr::from).collect(),
-                        }),
-                        _ => return None,
-                    },
-                ),
-                Self::Ranked {
-                    element_type,
-                    shape,
-                } => (
-                    shape[0].clone(),
-                    match shape.len() {
-                        1 => element_type.clone(),
-                        2.. => ValueInfo::from(Self::Ranked {
-                            element_type: element_type.clone(),
-                            shape: shape[1..].to_vec(),
-                        }),
-                        _ => return None,
-                    },
-                ),
-                _ => return None,
-            })
-        }
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
