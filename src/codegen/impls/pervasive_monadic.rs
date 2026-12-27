@@ -146,7 +146,6 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::SinH)) => Box::new(|expr| call("sinh", [expr])),
         N::FuncPrim(P::Prim(Pr::CosH)) => Box::new(|expr| call("cosh", [expr])),
         N::FuncPrim(P::Prim(Pr::TanH)) => Box::new(|expr| call("tanh", [expr])),
-        // TODO: Change generated code based on infs and NaNs in the floats
         N::FuncPrim(P::Prim(pr @ (Pr::Floor | Pr::Ceil | Pr::Round))) => {
             let out_type = type_cache
                 .mk(&ValueInfo::Scalar(out_info.scalar_type().unwrap()), scope)
@@ -159,7 +158,28 @@ pub fn get_scalar_func<'a>(
             };
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) | ScalarInfo::Int(..) => expr,
-                ScalarInfo::Float(..) => cast(out_type.clone(), call(func_name, [expr])),
+                ScalarInfo::Float(_, flags) => {
+                    let mut round_expr = cast(out_type.clone(), call(func_name, [expr.clone()]));
+                    if flags.inf() {
+                        round_expr = Expr::new_ternary(
+                            eq(expr.clone(), ident("INFINITY")),
+                            ident("INT_INFINITY"),
+                            round_expr,
+                        );
+                    }
+                    if flags.neg_inf() {
+                        round_expr = Expr::new_ternary(
+                            eq(expr.clone(), ident("-INFINITY")),
+                            ident("INT_NEG_INFINITY"),
+                            round_expr,
+                        );
+                    }
+                    if flags.nan() {
+                        round_expr =
+                            Expr::new_ternary(call("isnan", [expr]), ident("INT_NAN"), round_expr);
+                    }
+                    round_expr
+                }
                 ScalarInfo::Char(_) => todo!(),
             })
         }
