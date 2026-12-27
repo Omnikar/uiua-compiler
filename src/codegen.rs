@@ -71,6 +71,7 @@ impl CompileContext<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct ExceptionContext<'a, 'b> {
     return_status_expr: &'a Expr,
     exception_label: &'a str,
@@ -583,6 +584,7 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 Node::FuncPrim(_) => todo!(),
                 Node::TirOp(_) => todo!(),
                 Node::ModPrim(tir::Prim::Prim(uiua::Primitive::Rows), funcs) => {
+                    let func = &funcs[0];
                     let (in_infos, in_exprs): (Vec<_>, Vec<_>) = tir_func
                         .graph
                         .edges(node_idx)
@@ -597,12 +599,23 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                         })
                         .unzip();
                     let out_infos = &tir_func.node_metas[&node_idx];
+                    let out_exprs = (0..func.meta.outputs.len())
+                        .into_iter()
+                        .map(|out_i| {
+                            var(
+                                format!("val{}_{out_i}", node_idx.index()),
+                                ctx.tmk(&out_infos[out_i]).typ,
+                                None,
+                                ctx.block,
+                            )
+                        })
+                        .collect_vec();
                     impls::mapping_mod::rows(
-                        &funcs[0],
+                        func,
                         in_infos,
                         in_exprs,
                         out_infos,
-                        [], // TODO,
+                        out_exprs,
                         ctx,
                         ExceptionContext {
                             return_status_expr: &return_status_expr,

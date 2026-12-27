@@ -63,6 +63,10 @@ pub fn eq(lhs: Expr, rhs: Expr) -> Expr {
     Expr::new_binary(lhs, BinOp::Eq, rhs)
 }
 
+pub fn neq(lhs: Expr, rhs: Expr) -> Expr {
+    Expr::new_binary(lhs, BinOp::NEq, rhs)
+}
+
 pub fn lt(lhs: Expr, rhs: Expr) -> Expr {
     Expr::new_binary(lhs, BinOp::LT, rhs)
 }
@@ -104,6 +108,10 @@ pub fn malloc(size: Expr) -> Expr {
 
 pub fn memcpy(dest: Expr, src: Expr, n: Expr, block: &mut Block) {
     block.stmts.push(call_stmt("memcpy", [dest, src, n]));
+}
+
+pub fn memset(ptr: Expr, value: Expr, n: Expr, block: &mut Block) {
+    block.stmts.push(call_stmt("memset", [ptr, value, n]));
 }
 
 pub fn counting_for_with_init(

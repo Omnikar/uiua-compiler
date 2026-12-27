@@ -1,12 +1,14 @@
 use itertools::Itertools;
-use tamago::{Block, Expr, Statement};
+use tamago::{Block, Expr, If, Statement};
 
 use crate::{
     codegen::{
-        CompileContext, ExceptionContext, translate_function,
+        CompileContext, ExceptionContext,
+        exception::ExceptionKind,
+        translate_function,
         utils::{
-            add, arrow, assign, call, call_stmt, counting_for, dot, ident, index, init_arr, memcpy,
-            mul, size_t, sizeof, sub, var,
+            add, arrow, assign, call, call_stmt, counting_for, counting_for_with_init, dot, ident,
+            index, init_arr, memcpy, memset, mul, neq, size_t, sizeof, sub, var,
         },
     },
     tir::{self, ValueInfo, types::ArrayInfo},
@@ -48,15 +50,15 @@ pub fn rows<'a>(
         _ => todo!(),
     };
 
-    let mut out_row_arr_ptrs = Vec::new();
+    let mut out_collector_ptrs = Vec::new();
     for (out_i, out_info) in tir_func.meta.outputs.iter().enumerate() {
-        let out_row_arr_entry = ctx.tmk(&ValueInfo::from(ArrayInfo::Ranked {
+        let out_collector_entry = ctx.tmk(&ValueInfo::from(ArrayInfo::Ranked {
             element_type: out_info.clone(),
             shape: vec![crate::tir::Expr::new_var()],
         }));
-        out_row_arr_ptrs.push(init_arr(
+        out_collector_ptrs.push(init_arr(
             format!("rows_out_collector{out_i}"),
-            ctx.tget(&out_row_arr_entry.inners[0]).typ,
+            ctx.tget(&out_collector_entry.inners[0]).typ,
             ctx.tmk(out_info).typ,
             row_count_expr.clone(),
             ctx.block,
@@ -74,6 +76,7 @@ pub fn rows<'a>(
                     if let [len, rest @ ..] = &*array_info.sym_shape().unwrap()
                         && len.as_const() != Some(1) =>
                 {
+                    // TODO: Invoke retain
                     if rest.is_empty() {
                         index(arrow(dot(in_expr, "ptr"), "data"), i_expr.clone())
                     } else {
@@ -175,7 +178,7 @@ pub fn rows<'a>(
         let (out_row_exprs, inner_return_status_expr) =
             translate_function(tir_func, &mut ctx.with_block(&mut for_block));
 
-        for (ptr, out_row_expr) in out_row_arr_ptrs.iter().zip(out_row_exprs) {
+        for (ptr, out_row_expr) in out_collector_ptrs.iter().zip(out_row_exprs) {
             for_block.stmts.push(assign(
                 index(arrow(ptr.clone(), "data"), i_expr.clone()),
                 out_row_expr,
@@ -187,5 +190,152 @@ pub fn rows<'a>(
 
     ctx.block.stmts.push(rows_for);
 
-    // TODO: Collapse collector array
+    // Collapse collector arrays
+
+    for (out_i, (out_info, out_row_info, out_expr, out_collector_ptr)) in itertools::multizip((
+        out_infos,
+        &tir_func.meta.outputs,
+        out_exprs,
+        out_collector_ptrs,
+    ))
+    .enumerate()
+    {
+        let out_entry = ctx.tmk(out_info);
+        let out_inner_entry = ctx.tget(&out_entry.inners[0]);
+        let out_elem_entry = ctx.tget(&out_inner_entry.inners[0]);
+
+        match out_info {
+            ValueInfo::Scalar(_) => todo!(),
+            ValueInfo::Array(array_info) => {
+                let rank = array_info.sym_shape().unwrap().len();
+                memset(
+                    dot(out_expr.clone(), "dims"),
+                    Expr::UInt(0),
+                    mul(sizeof(size_t()), Expr::UInt(rank as u64)),
+                    ctx.block,
+                );
+                ctx.block.stmts.push(assign(
+                    index(dot(out_expr.clone(), "dims"), Expr::UInt(0)),
+                    row_count_expr.clone(),
+                ));
+            }
+            _ => todo!(),
+        }
+        match out_row_info {
+            ValueInfo::Scalar(_) => {
+                ctx.block
+                    .stmts
+                    .push(assign(dot(out_expr, "ptr"), out_collector_ptr));
+            }
+            ValueInfo::Array(array_info) => {
+                let row_rank = array_info.sym_shape().unwrap().len();
+
+                // TODO: Some sort of handling for zero rows
+                // ctx.block.stmts.push(Statement::If(
+                //     If::new(gt(row_count_expr.clone(), Expr::UInt(0)))
+                //         .statement_to_then(counting_for(
+                //             Expr::
+                //         ))
+                //         .build(),
+                // ));
+
+                if row_rank > 0 {
+                    memcpy(
+                        add(dot(out_expr.clone(), "dims"), Expr::Int(1)),
+                        dot(
+                            index(arrow(out_collector_ptr.clone(), "data"), Expr::UInt(0)),
+                            "dims",
+                        ),
+                        mul(sizeof(size_t()), Expr::UInt(row_rank as u64)),
+                        ctx.block,
+                    );
+
+                    let check_shapes = counting_for(Expr::UInt(row_rank as u64), |ax_i_expr| {
+                        let expected_ax_expr = index(
+                            dot(out_expr.clone(), "dims"),
+                            add(ax_i_expr.clone(), Expr::Int(1)),
+                        );
+                        counting_for_with_init(
+                            Expr::UInt(1),
+                            row_count_expr.clone(),
+                            |row_i_expr| {
+                                let found_ax_expr = index(
+                                    dot(
+                                        index(arrow(out_collector_ptr.clone(), "data"), row_i_expr),
+                                        "dims",
+                                    ),
+                                    ax_i_expr.clone(),
+                                );
+                                let exception = ExceptionKind::ShapeMismatch {
+                                    axis_i: ax_i_expr.clone(),
+                                    lhs_len: expected_ax_expr.clone(),
+                                    rhs_len: found_ax_expr.clone(),
+                                };
+                                let if_block = exception.at(&ctx.tir.spans[ex_ctx.span_i]).block(
+                                    ex_ctx.return_status_expr.clone(),
+                                    &mut *ctx,
+                                    ex_ctx,
+                                );
+                                Statement::If(
+                                    If::new(neq(expected_ax_expr.clone(), found_ax_expr))
+                                        .then(if_block)
+                                        .build(),
+                                )
+                            },
+                        )
+                    });
+                    ctx.block.stmts.push(check_shapes);
+
+                    let row_elem_count_expr = var(
+                        format!("row_elem_count{out_i}"),
+                        size_t(),
+                        Some(call(
+                            "elem_count",
+                            [
+                                add(dot(out_expr.clone(), "dims"), Expr::Int(1)),
+                                Expr::UInt(row_rank as u64),
+                            ],
+                        )),
+                        ctx.block,
+                    );
+
+                    let ptr_expr = init_arr(
+                        format!("rows_out_ptr{out_i}"),
+                        out_inner_entry.typ,
+                        out_elem_entry.typ.clone(),
+                        call(
+                            "elem_count",
+                            [
+                                dot(out_expr.clone(), "dims"),
+                                Expr::UInt(row_rank as u64 + 1),
+                            ],
+                        ),
+                        ctx.block,
+                    );
+                    ctx.block
+                        .stmts
+                        .push(counting_for(row_count_expr.clone(), |row_i_expr| {
+                            let mut block = Block::new().build();
+                            memcpy(
+                                add(
+                                    arrow(ptr_expr.clone(), "data"),
+                                    mul(row_i_expr.clone(), row_elem_count_expr.clone()),
+                                ),
+                                arrow(
+                                    dot(index(arrow(out_collector_ptr, "data"), row_i_expr), "ptr"),
+                                    "data",
+                                ),
+                                mul(sizeof(out_elem_entry.typ), row_elem_count_expr),
+                                &mut block,
+                            );
+                            Statement::Block(block)
+                        }));
+                    ctx.block.stmts.push(assign(dot(out_expr, "ptr"), ptr_expr));
+                } else {
+                    // TODO: Boxes (rank-0 array-of-array)
+                }
+            }
+            _ => todo!(),
+        }
+    }
 }
