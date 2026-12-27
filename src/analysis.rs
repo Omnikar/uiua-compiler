@@ -331,6 +331,8 @@ impl TryFrom<&uiua::Value> for ValueInfo {
                             types::ScalarInfo::Int(Some(i64::MAX), NumFlags::INF)
                         } else if f == f64::NEG_INFINITY {
                             types::ScalarInfo::Int(Some(i64::MIN + 1), NumFlags::NEG_INF)
+                        } else if f.is_nan() {
+                            types::ScalarInfo::Int(Some(i64::MIN), NumFlags::NAN)
                         } else {
                             types::ScalarInfo::Float(Some(f), f.into())
                         }

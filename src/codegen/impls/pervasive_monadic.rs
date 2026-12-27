@@ -5,11 +5,14 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            add, arrow, assign, call, cast, counting_for, dot, elem_count, gt, gte, ident, index,
-            init_arr, lt, lte, memcpy, mul, size_t, sizeof, sub, var,
+            add, arrow, assign, call, cast, counting_for, dot, elem_count, eq, gt, gte, ident,
+            index, init_arr, lt, lte, memcpy, mul, or, size_t, sizeof, sub, var,
         },
     },
-    tir::{self, ValueInfo, types::ScalarInfo},
+    tir::{
+        self, ValueInfo,
+        types::{NumFlags, ScalarInfo},
+    },
 };
 
 pub fn get_scalar_func<'a>(
@@ -35,7 +38,36 @@ pub fn get_scalar_func<'a>(
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_unary(expr, UnaryOp::LogicNeg),
                 // TODO: Handle integer inf/nan correctly
-                ScalarInfo::Int(..) | ScalarInfo::Float(..) => sub(Expr::Int(1), expr),
+                ScalarInfo::Int(.., NumFlags::NONE) | ScalarInfo::Float(..) => {
+                    sub(Expr::Int(1), expr)
+                }
+                ScalarInfo::Int(.., flags) => {
+                    let mut not_expr = sub(Expr::Int(1), expr.clone());
+                    if flags.nan() {
+                        not_expr = Expr::new_ternary(
+                            eq(expr.clone(), ident("INT_NAN")),
+                            expr.clone(),
+                            not_expr,
+                        );
+                    }
+                    if let Some(inf_checker) = [
+                        (flags.inf(), "INT_INFINITY"),
+                        (flags.neg_inf(), "INT_NEG_INFINITY"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(flag, check)| {
+                        flag.then_some(eq(expr.clone(), ident(check.to_owned())))
+                    })
+                    .reduce(or)
+                    {
+                        not_expr = Expr::new_ternary(
+                            inf_checker,
+                            Expr::new_unary(expr.clone(), UnaryOp::Neg),
+                            not_expr,
+                        );
+                    }
+                    not_expr
+                }
                 _ => unreachable!(),
             })
         }

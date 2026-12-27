@@ -79,6 +79,10 @@ pub fn gte(lhs: Expr, rhs: Expr) -> Expr {
     Expr::new_binary(lhs, BinOp::GTE, rhs)
 }
 
+pub fn or(lhs: Expr, rhs: Expr) -> Expr {
+    Expr::new_binary(lhs, BinOp::Or, rhs)
+}
+
 pub fn var(var_name: impl ToString, typ: Type, value: Option<Expr>, block: &mut Block) -> Expr {
     let var_name = var_name.to_string();
     let mut var = VariableBuilder::new(var_name.clone(), typ);

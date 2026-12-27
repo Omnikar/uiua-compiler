@@ -105,6 +105,21 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
                 .value_with_str("SIZE_MAX")
                 .build(),
         )))
+        .global_statement(GlobalStatement::Macro(Macro::Obj(
+            ObjMacro::new("INT_INFINITY".to_owned())
+                .value_with_str("INT64_MAX")
+                .build(),
+        )))
+        .global_statement(GlobalStatement::Macro(Macro::Obj(
+            ObjMacro::new("INT_NEG_INFINITY".to_owned())
+                .value_with_str("INT64_MIN + 1")
+                .build(),
+        )))
+        .global_statement(GlobalStatement::Macro(Macro::Obj(
+            ObjMacro::new("INT_NAN".to_owned())
+                .value_with_str("INT64_MIN")
+                .build(),
+        )))
         .build();
 
     if insert_test_outputs {
