@@ -77,9 +77,21 @@ pub fn get_scalar_func<'a>(
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
                 t @ (ScalarInfo::Int(..) | ScalarInfo::Float(..)) => {
-                    let expr = sub(gt(expr.clone(), Expr::Int(0)), lt(expr, Expr::Int(0)));
+                    let mut sign_expr = sub(
+                        gt(expr.clone(), Expr::Int(0)),
+                        lt(expr.clone(), Expr::Int(0)),
+                    );
                     if let ScalarInfo::Float(..) = t {
-                        cast(out_type.clone(), expr)
+                        cast(out_type.clone(), sign_expr)
+                    } else if let ScalarInfo::Int(_, flags) = t {
+                        if flags.nan() {
+                            sign_expr = Expr::new_ternary(
+                                eq(expr.clone(), ident("INT_NAN")),
+                                expr,
+                                sign_expr,
+                            );
+                        }
+                        sign_expr
                     } else {
                         expr
                     }
