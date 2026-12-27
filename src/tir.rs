@@ -244,50 +244,6 @@ impl ValueInfo {
             _ => None,
         }
     }
-
-    // NOTE: Watch out for what this does on array-type elements of arrays-of-arrays
-    pub fn with_prepended_first_axis(&self, ax: Expr) -> Self {
-        Self::from(match self {
-            Self::Array(array_info) => match &**array_info {
-                types::ArrayInfo::Known {
-                    element_type,
-                    value,
-                } => types::ArrayInfo::Ranked {
-                    element_type: element_type.clone(),
-                    shape: [ax]
-                        .into_iter()
-                        .chain(value.shape.iter().copied().map(Expr::from))
-                        .collect(),
-                },
-                types::ArrayInfo::Ranked {
-                    element_type,
-                    shape,
-                } => types::ArrayInfo::Ranked {
-                    element_type: element_type.clone(),
-                    shape: [ax].into_iter().chain(shape.iter().cloned()).collect(),
-                },
-                types::ArrayInfo::Unranked {
-                    element_type,
-                    shape_prefix,
-                    shape_suffix,
-                } => types::ArrayInfo::Unranked {
-                    element_type: element_type.clone(),
-                    shape_prefix: [ax]
-                        .into_iter()
-                        .chain(shape_prefix.iter().cloned())
-                        .collect(),
-                    shape_suffix: [Expr::new_var()]
-                        .into_iter()
-                        .chain(shape_suffix.iter().cloned())
-                        .collect(),
-                },
-            },
-            _ => types::ArrayInfo::Ranked {
-                element_type: self.clone(),
-                shape: [ax.clone()].into(),
-            },
-        })
-    }
 }
 
 pub mod types {

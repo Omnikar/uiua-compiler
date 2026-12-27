@@ -115,8 +115,30 @@ pub fn rows(
             .meta
             .outputs
             .iter()
-            .map(|output_info| output_info.with_prepended_first_axis(n_rows.clone()))
-            .collect_vec();
+            .map(|output_info| {
+                // NOTE: Watch out for what this does on array-type elements of arrays-of-arrays
+                Ok(match output_info {
+                    ValueInfo::Array(array_info) => {
+                        let inner_shape = array_info
+                            .sym_shape()
+                            .ok_or_else(|| ctx.make_error(ErrorKind::Unranked("rows")))?;
+                        let overall_shape = [&n_rows]
+                            .into_iter()
+                            .chain(&*inner_shape)
+                            .cloned()
+                            .collect_vec();
+                        ValueInfo::from(ArrayInfo::Ranked {
+                            element_type: array_info.element_type().clone(),
+                            shape: overall_shape,
+                        })
+                    }
+                    elem_info => ValueInfo::from(ArrayInfo::Ranked {
+                        element_type: elem_info.clone(),
+                        shape: vec![n_rows.clone()],
+                    }),
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let n_outputs = output_infos.len();
         let outputs = tr.add_node_dyn(
             tir::Node::ModPrim(uiua::Primitive::Rows.into(), [tir_func].into()),
