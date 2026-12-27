@@ -14,7 +14,7 @@ use std::rc::Rc;
 )]
 #[derive(Clone, Debug, PartialEq, Eq, SerializeDisplay, DeserializeFromStr)]
 pub struct Expr {
-    terms: HashMap<Rc<[u32]>, isize>,
+    terms: Rc<HashMap<Rc<[u32]>, isize>>,
 }
 
 impl Expr {
@@ -34,7 +34,7 @@ impl Expr {
         let mut exponents = vec![0; idx];
         exponents.push(1);
         Self {
-            terms: [(exponents.into(), 1)].into(),
+            terms: Rc::new(HashMap::from([(exponents.into(), 1)])),
         }
     }
 
@@ -109,45 +109,49 @@ impl Expr {
 impl From<isize> for Expr {
     fn from(value: isize) -> Self {
         Self {
-            terms: if value == 0 {
+            terms: Rc::new(if value == 0 {
                 [].into()
             } else {
                 [([].into(), value)].into()
-            },
+            }),
         }
     }
 }
 impl From<usize> for Expr {
     fn from(value: usize) -> Self {
         Self {
-            terms: if value == 0 {
+            terms: Rc::new(if value == 0 {
                 [].into()
             } else {
                 [([].into(), value.try_into().unwrap())].into()
-            },
+            }),
         }
     }
 }
 
 impl Add for Expr {
     type Output = Self;
-    fn add(mut self, mut rhs: Self) -> Self::Output {
-        self.terms.retain(|exps, coef| {
-            *coef += rhs.terms.remove(exps).unwrap_or(0);
+    fn add(mut self, rhs: Self) -> Self::Output {
+        let self_terms = Rc::make_mut(&mut self.terms);
+        let mut rhs_terms = Rc::unwrap_or_clone(rhs.terms);
+        self_terms.retain(|exps, coef| {
+            *coef += rhs_terms.remove(exps).unwrap_or(0);
             *coef != 0
         });
-        self.terms.extend(rhs.terms);
+        self_terms.extend(rhs_terms);
         self
     }
 }
 impl Sub for Expr {
     type Output = Self;
-    fn sub(mut self, mut rhs: Self) -> Self::Output {
-        self.terms.retain(|exps, coef| {
-            *coef -= rhs.terms.remove(exps).unwrap_or(0);
+    fn sub(mut self, rhs: Self) -> Self::Output {
+        let self_terms = Rc::make_mut(&mut self.terms);
+        let mut rhs_terms = Rc::unwrap_or_clone(rhs.terms);
+        self_terms.retain(|exps, coef| {
+            *coef -= rhs_terms.remove(exps).unwrap_or(0);
             *coef != 0
         });
-        self.terms.extend(rhs.terms);
+        self_terms.extend(rhs_terms);
         self
     }
 }
@@ -155,33 +159,36 @@ impl Mul for Expr {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self::Output {
         Self {
-            terms: self
-                .terms
-                .into_iter()
-                .cartesian_product(rhs.terms.iter())
-                .map(|((lexps, lcoef), (rexps, rcoef))| {
-                    (
-                        lexps
-                            .iter()
-                            .copied()
-                            .zip_longest(rexps.iter().copied())
-                            .map(itertools::EitherOrBoth::or_default)
-                            .map(|(l, r)| l + r)
-                            .collect::<Rc<[_]>>(),
-                        lcoef * *rcoef,
-                    )
-                })
-                .fold(HashMap::new(), |mut map, (exps, coef)| {
-                    *map.entry(exps).or_default() += coef;
-                    map
-                }),
+            terms: Rc::new(
+                Rc::unwrap_or_clone(self.terms)
+                    .into_iter()
+                    .cartesian_product(rhs.terms.iter())
+                    .map(|((lexps, lcoef), (rexps, rcoef))| {
+                        (
+                            lexps
+                                .iter()
+                                .copied()
+                                .zip_longest(rexps.iter().copied())
+                                .map(itertools::EitherOrBoth::or_default)
+                                .map(|(l, r)| l + r)
+                                .collect::<Rc<[_]>>(),
+                            lcoef * *rcoef,
+                        )
+                    })
+                    .fold(HashMap::new(), |mut map, (exps, coef)| {
+                        *map.entry(exps).or_default() += coef;
+                        map
+                    }),
+            ),
         }
     }
 }
 impl Mul<isize> for Expr {
     type Output = Self;
     fn mul(mut self, rhs: isize) -> Self::Output {
-        self.terms.iter_mut().for_each(|(_, coef)| *coef *= rhs);
+        for coef in Rc::make_mut(&mut self.terms).values_mut() {
+            *coef *= rhs;
+        }
         self
     }
 }
