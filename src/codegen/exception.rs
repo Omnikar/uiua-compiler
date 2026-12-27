@@ -1,8 +1,8 @@
-use tamago::{Block, EncodingPrefix, Expr, IfBuilder, Statement, Switch, Type, UnaryOp};
+use tamago::{BaseType, Block, EncodingPrefix, Expr, IfBuilder, Statement, Type, UnaryOp};
 
 use crate::codegen::{
     CompileContext, ExceptionContext,
-    utils::{arrow, assign, call_stmt, cast, dot, ident, malloc, sizeof},
+    utils::{assign, call, call_stmt, cast, ident, malloc, sizeof, var},
 };
 
 pub enum ExceptionKind {
@@ -101,50 +101,20 @@ impl Exception {
 }
 
 pub fn exception_handler(return_status_expr: Expr) -> IfBuilder {
-    IfBuilder::new(return_status_expr.clone()).statement_to_then(Statement::Switch(
-        Switch::new(arrow(return_status_expr.clone(), "kind"))
-            .case(
-                ident("INDEX_OOB"),
-                Block::new()
-                    .statement(call_stmt(
-                        "fprintf",
-                        [
-                            ident("stderr"),
-                            Expr::new_str_lit(
-                                EncodingPrefix::None,
-                                "%s:%zu:%zu: Index %zu out of bounds for array of length %zu\n",
-                            ),
-                            arrow(return_status_expr.clone(), "source_file"),
-                            arrow(return_status_expr.clone(), "line"),
-                            arrow(return_status_expr.clone(), "col"),
-                            dot(
-                                dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
-                                "index",
-                            ),
-                            dot(
-                                dot(arrow(return_status_expr.clone(), "data"), "index_oob"),
-                                "len",
-                            ),
-                        ],
-                    ))
-                    .statement(Statement::Break)
-                    .build(),
-            )
-            .default(
-                Block::new()
-                    .statement(call_stmt(
-                        "fprintf",
-                        [
-                            ident("stderr"),
-                            Expr::new_str_lit(EncodingPrefix::None, "%s:%zu:%zu: Runtime error\n"),
-                            arrow(return_status_expr.clone(), "source_file"),
-                            arrow(return_status_expr.clone(), "line"),
-                            arrow(return_status_expr.clone(), "col"),
-                        ],
-                    ))
-                    .statement(Statement::Break)
-                    .build(),
-            )
-            .build(),
-    ))
+    let mut block = Block::new().build();
+    let error_msg = var(
+        "error_msg",
+        Type::ptr(Type::base(BaseType::Char)),
+        Some(call("fmt_exception", [return_status_expr.clone()])),
+        &mut block,
+    );
+    block.stmts.push(call_stmt(
+        "fprintf",
+        [
+            ident("stderr"),
+            Expr::new_str_lit(EncodingPrefix::None, "%s\n"),
+            error_msg,
+        ],
+    ));
+    IfBuilder::new_with_then(return_status_expr, block)
 }
