@@ -6,8 +6,7 @@ use super::{
     super::{ScalarTypeMatch, Side, try_match_scalar_types, try_match_types},
     AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, ValueInfo, tir, types,
 };
-use types::NumFlags;
-use types::ScalarInfo as S;
+use types::{NumFlags, ScalarInfo as S};
 
 enum ShapeCheck {
     Both(tir::TirOp),

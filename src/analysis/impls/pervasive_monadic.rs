@@ -1,8 +1,7 @@
 #![expect(clippy::cast_possible_truncation)]
 
 use super::{AnalyzeContext, Error, ErrorKind, ValueInfo, types};
-use types::NumFlags;
-use types::ScalarInfo as S;
+use types::{NumFlags, ScalarInfo as S};
 
 fn pervasive_monadic(
     input_info: &ValueInfo,
@@ -196,14 +195,14 @@ pub fn round(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
 /// Define analyses for functions that always expect numerical inputs
 /// and always produce floating-point outputs
 macro_rules! float_funcs {
-    ($($name:ident, $name_str:literal, $func:expr, $flag_func:expr;)*) => {
+    ($($name:ident, $name_str:literal, $func:expr, $flags_func:expr;)*) => {
         $(
             pub fn $name(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
                 float_func(
                     input_info,
                     ctx,
                     $func,
-                    $flag_func,
+                    $flags_func,
                     || ErrorKind::ExpectedNumber($name_str, input_info.type_name()),
                 )
             }
@@ -212,23 +211,23 @@ macro_rules! float_funcs {
 }
 
 float_funcs! {
-    reciprocal, "reciprocal", f64::recip, |f| f.with_inf(true).with_neg_inf(true);
-    sqrt, "square root", f64::sqrt, |f| f.with_neg_inf(false);
-    exponential, "exponential", f64::exp, |f| f.with_neg_inf(false);
-    sine, "sine", f64::sin, |f| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!f.finite());
-    cos, "cosine", f64::cos, |f| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!f.finite());
-    tan, "tangent", f64::tan, |f| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!f.finite());
-    sinh, "hyperbolic sine", f64::sinh, |f| f;
-    cosh, "hyperbolic cosine", f64::cosh, |f| f.with_inf(f.neg_inf() || f.inf()).with_neg_inf(false);
-    tanh, "hyperbolic tangent", f64::tanh, |f| f.with_inf(false).with_neg_inf(false);
+    reciprocal, "reciprocal", f64::recip, |fl| fl.with_inf(true).with_neg_inf(true);
+    sqrt, "square root", f64::sqrt, |fl| fl.with_neg_inf(false);
+    exponential, "exponential", f64::exp, |fl| fl.with_neg_inf(false);
+    sine, "sine", f64::sin, |fl| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!fl.finite());
+    cos, "cosine", f64::cos, |fl| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!fl.finite());
+    tan, "tangent", f64::tan, |fl| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!fl.finite());
+    sinh, "hyperbolic sine", f64::sinh, |fl| fl;
+    cosh, "hyperbolic cosine", f64::cosh, |fl| fl.with_inf(fl.neg_inf() || fl.inf()).with_neg_inf(false);
+    tanh, "hyperbolic tangent", f64::tanh, |fl| fl.with_inf(false).with_neg_inf(false);
 
-    ln, "natural logarithm", f64::ln, |f| f.with_neg_inf(true).with_nan(true);
-    log2, "base-2 logarithm", f64::log2, |f| f.with_neg_inf(true).with_nan(true);
-    log10, "base-10 logarithm", f64::log10, |f| f.with_neg_inf(true).with_nan(true);
+    ln, "natural logarithm", f64::ln, |fl| fl.with_neg_inf(true).with_nan(true);
+    log2, "base-2 logarithm", f64::log2, |fl| fl.with_neg_inf(true).with_nan(true);
+    log10, "base-10 logarithm", f64::log10, |fl| fl.with_neg_inf(true).with_nan(true);
     asin, "inverse sine", f64::asin, |_| NumFlags::new().with_nan(true);
     acos, "inverse cosine", f64::acos, |_| NumFlags::new().with_nan(true);
-    atan, "inverse tangent", f64::atan, |f| f.with_inf(false).with_neg_inf(false);
-    asinh, "inverse hyperbolic sine", f64::asinh, |f| f;
-    acosh, "inverse hyperbolic cosine", f64::acosh, |f| f.with_neg_inf(false).with_nan(true);
+    atan, "inverse tangent", f64::atan, |fl| fl.with_inf(false).with_neg_inf(false);
+    asinh, "inverse hyperbolic sine", f64::asinh, |fl| fl;
+    acosh, "inverse hyperbolic cosine", f64::acosh, |fl| fl.with_neg_inf(false).with_nan(true);
     atanh, "inverse hyperbolic tangent", f64::atanh, |_| NumFlags::ANY;
 }

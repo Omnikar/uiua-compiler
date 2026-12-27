@@ -5,7 +5,6 @@ use crate::analysis::{
     AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, monomorphize_and_analyze,
 };
 use crate::generic_ir::NodeIndex;
-use crate::tir::types::NumFlags;
 use crate::tir::{self, Expr, ValueInfo, types};
 
 pub fn translate_function_call(

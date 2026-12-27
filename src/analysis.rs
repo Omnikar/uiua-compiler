@@ -11,8 +11,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::generic_ir::{FunctionNode, Graph, NodeIndex};
-use crate::tir::types::NumFlags;
-use crate::tir::{self, Tir, ValueInfo, types};
+use crate::tir::{
+    self, Tir, ValueInfo,
+    types::{self, NumFlags},
+};
 use crate::uir::{self, Uir};
 use error::{ErrorKind, FancyError};
 

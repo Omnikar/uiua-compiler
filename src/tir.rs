@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 pub use polynomial::Expr;
 
-use crate::tir::types::NumFlags;
+use types::NumFlags;
 
 /// Typed IR, created via static analysis of UIR
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -310,7 +310,6 @@ pub mod types {
         pub const NONE: Self = Self(0b000);
         pub const INF: Self = Self(0b001);
         pub const NEG_INF: Self = Self(0b010);
-        pub const INF_OR_NEG_INF: Self = Self(0b011);
         pub const NAN: Self = Self(0b100);
         pub const ANY: Self = Self(0b111);
     }
