@@ -95,7 +95,7 @@ pub fn sign(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, E
         Ok(match scalar {
             S::Bool(_) => scalar,
             S::Int(i, _) => S::Int(i.map(i64::signum), NumFlags::NONE),
-            S::Float(f, ..) => S::Int(
+            S::Float(f, _) => S::Int(
                 f.map(|f| if f == 0.0 { 0 } else { f.signum() as i64 }),
                 NumFlags::NONE,
             ),
