@@ -111,8 +111,14 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Abs)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                // TODO: NaNs and infs (UB)
-                ScalarInfo::Int(..) => call("imaxabs", [expr]),
+                ScalarInfo::Int(_, flags) => {
+                    let mut abs_expr = call("imaxabs", [expr.clone()]);
+                    if flags.nan() {
+                        abs_expr =
+                            Expr::new_ternary(eq(expr.clone(), ident("INT_NAN")), expr, abs_expr);
+                    }
+                    abs_expr
+                }
                 ScalarInfo::Float(..) => call("fabs", [expr]),
                 ScalarInfo::Char(_) => sub(expr.clone(), mul(is_lowercase(expr), Expr::Int(32))),
             })
@@ -131,6 +137,7 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::SinH)) => Box::new(|expr| call("sinh", [expr])),
         N::FuncPrim(P::Prim(Pr::CosH)) => Box::new(|expr| call("cosh", [expr])),
         N::FuncPrim(P::Prim(Pr::TanH)) => Box::new(|expr| call("tanh", [expr])),
+        // TODO: Change generated code based on infs and NaNs in the floats
         N::FuncPrim(P::Prim(pr @ (Pr::Floor | Pr::Ceil | Pr::Round))) => {
             let out_type = type_cache
                 .mk(&ValueInfo::Scalar(out_info.scalar_type().unwrap()), scope)
