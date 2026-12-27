@@ -100,13 +100,13 @@ pub type MappingModImplFn = fn(
     &[TirValue],
     &FunctionTranslator,
     AnalyzeContext,
-    Vec<&uiua::Span>,
 ) -> Result<Vec<TirValue>, Error>;
 pub fn mapping_mod(prim: uir::Prim) -> Option<MappingModImplFn> {
     use mapping_mod as mm;
     Some(match prim {
         uir::Prim::Prim(prim) => match prim {
             Pr::Rows => mm::rows,
+            Pr::Table => mm::table,
             _ => return None,
         },
         _ => return None,

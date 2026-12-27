@@ -2,7 +2,8 @@ use itertools::Itertools;
 
 use crate::{
     analysis::{
-        self, AnalyzeContext, Error, ErrorKind, FunctionTranslator, Side, TirValue, ValueInfo,
+        AnalyzeContext, Error, ErrorKind, FunctionTranslator, Side, TirValue, ValueInfo,
+        monomorphize_and_analyze, types::ArrayInfo,
     },
     tir, uir,
 };
@@ -12,7 +13,6 @@ pub fn rows(
     inputs: &[TirValue],
     tr: &FunctionTranslator,
     ctx: AnalyzeContext,
-    func_input_spans: Vec<&uiua::Span>,
 ) -> Result<Vec<TirValue>, Error> {
     let input_infos = tr.infos_dyn(inputs).collect_vec();
 
@@ -102,8 +102,7 @@ pub fn rows(
             },
         )?;
 
-    let tir_func =
-        analysis::monomorphize_and_analyze(uir_func, row_infos, tr.uir, tr.tir, func_input_spans)?;
+    let tir_func = monomorphize_and_analyze(uir_func, row_infos, tr.uir, tr.tir, ctx.input_spans)?;
 
     if let Some((n_rows, _)) = n_rows {
         let output_infos = tir_func
@@ -123,4 +122,71 @@ pub fn rows(
     } else {
         todo!("Inline the function when the inputs are scalars")
     }
+}
+
+pub fn table(
+    uir_func: &uir::Function,
+    inputs: &[TirValue],
+    tr: &FunctionTranslator,
+    ctx: AnalyzeContext,
+) -> Result<Vec<TirValue>, Error> {
+    let input_infos = tr.infos_dyn(inputs).collect_vec();
+
+    let mut shape_prefix = Vec::new();
+    let mut inner_input_infos = Vec::new();
+    for &info in &input_infos {
+        match info {
+            ValueInfo::Scalar(_) => inner_input_infos.push(info.clone()),
+            ValueInfo::Array(array_info) => match array_info.sym_shape().as_deref() {
+                Some([len, rest @ ..]) => {
+                    shape_prefix.push(len.clone());
+                    inner_input_infos.push(ValueInfo::from(ArrayInfo::Ranked {
+                        element_type: array_info.element_type().clone(),
+                        shape: rest.to_vec(),
+                    }));
+                }
+                Some(_) => inner_input_infos.push(info.clone()),
+                None => ctx.error(ErrorKind::Unranked("table"))?,
+            },
+            _ => todo!(),
+        }
+    }
+
+    let inner_func =
+        monomorphize_and_analyze(uir_func, inner_input_infos, tr.uir, tr.tir, ctx.input_spans)?;
+    let inner_output_infos = &inner_func.meta.outputs;
+
+    let mut output_infos = Vec::new();
+    for info in inner_output_infos {
+        let output_info = match info {
+            ValueInfo::Array(array_info) => {
+                let inner_shape = array_info
+                    .sym_shape()
+                    .ok_or_else(|| ctx.make_error(ErrorKind::Unranked("table")))?;
+                let overall_shape = shape_prefix
+                    .iter()
+                    .chain(&*inner_shape)
+                    .cloned()
+                    .collect_vec();
+                ValueInfo::from(ArrayInfo::Ranked {
+                    element_type: array_info.element_type().clone(),
+                    shape: overall_shape,
+                })
+            }
+            elem_info => ValueInfo::from(ArrayInfo::Ranked {
+                element_type: elem_info.clone(),
+                shape: shape_prefix.clone(),
+            }),
+        };
+        output_infos.push(output_info);
+    }
+
+    let n_outputs = output_infos.len();
+    let outputs = tr.add_node_dyn(
+        tir::Node::ModPrim(tir::Prim::Prim(uiua::Primitive::Table), vec![inner_func]),
+        output_infos,
+        inputs.iter().copied(),
+        n_outputs,
+    );
+    Ok(outputs.into_iter().map(|(val, _)| val).collect())
 }
