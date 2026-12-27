@@ -26,10 +26,14 @@ pub fn rows(
                 ValueInfo::Array(array_info) => match array_info.sym_shape().as_deref() {
                     Some([len, rest @ ..]) => (
                         Some(len.clone()),
-                        ValueInfo::from(ArrayInfo::Ranked {
-                            element_type: array_info.element_type().clone(),
-                            shape: rest.to_vec(),
-                        }),
+                        if rest.is_empty() {
+                            array_info.element_type().clone()
+                        } else {
+                            ValueInfo::from(ArrayInfo::Ranked {
+                                element_type: array_info.element_type().clone(),
+                                shape: rest.to_vec(),
+                            })
+                        },
                     ),
                     Some(_) => (None, input_info.clone()),
                     None => ctx.error(ErrorKind::Unranked("rows"))?,
@@ -168,10 +172,14 @@ pub fn table(
             ValueInfo::Array(array_info) => match array_info.sym_shape().as_deref() {
                 Some([len, rest @ ..]) => {
                     shape_prefix.push(len.clone());
-                    inner_input_infos.push(ValueInfo::from(ArrayInfo::Ranked {
-                        element_type: array_info.element_type().clone(),
-                        shape: rest.to_vec(),
-                    }));
+                    if rest.is_empty() {
+                        inner_input_infos.push(array_info.element_type().clone());
+                    } else {
+                        inner_input_infos.push(ValueInfo::from(ArrayInfo::Ranked {
+                            element_type: array_info.element_type().clone(),
+                            shape: rest.to_vec(),
+                        }));
+                    }
                 }
                 Some(_) => inner_input_infos.push(info.clone()),
                 None => ctx.error(ErrorKind::Unranked("table"))?,
