@@ -89,8 +89,17 @@ pub fn get_scalar_func<'a>(
         }
         N::FuncPrim(P::Prim(Pr::Neg)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
-                // TODO: Insert runtime checks for int NaNs and infs
-                ScalarInfo::Int(..) | ScalarInfo::Float(..) => Expr::new_unary(expr, UnaryOp::Neg),
+                ScalarInfo::Int(_, NumFlags::NONE) | ScalarInfo::Float(..) => {
+                    Expr::new_unary(expr, UnaryOp::Neg)
+                }
+                ScalarInfo::Int(_, flags) => {
+                    let mut neg_expr = Expr::new_unary(expr.clone(), UnaryOp::Neg);
+                    if flags.nan() {
+                        neg_expr =
+                            Expr::new_ternary(eq(expr.clone(), ident("INT_NAN")), expr, neg_expr);
+                    }
+                    neg_expr
+                }
                 ScalarInfo::Char(_) => add(
                     expr.clone(),
                     mul(
