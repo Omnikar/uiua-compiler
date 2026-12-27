@@ -22,6 +22,7 @@ mod utils;
 mod impls {
     pub mod pervasive_monadic;
     pub mod array_monadic;
+    pub mod mapping_mod;
 }
 
 struct CompileContext<'a> {
@@ -581,6 +582,36 @@ fn translate_function(tir_func: &tir::Function, ctx: &mut CompileContext) -> (Ve
                 }
                 Node::FuncPrim(_) => todo!(),
                 Node::TirOp(_) => todo!(),
+                Node::ModPrim(tir::Prim::Prim(uiua::Primitive::Rows), funcs) => {
+                    let (in_infos, in_exprs): (Vec<_>, Vec<_>) = tir_func
+                        .graph
+                        .edges(node_idx)
+                        .sorted_by_key(|e| e.weight().1)
+                        .map(|e| {
+                            let dep_idx = e.target();
+                            let out_i = e.weight().0;
+                            (
+                                &tir_func.node_metas[&dep_idx][out_i],
+                                ident(format!("val{}_{out_i}", dep_idx.index())),
+                            )
+                        })
+                        .unzip();
+                    let out_infos = &tir_func.node_metas[&node_idx];
+                    impls::mapping_mod::rows(
+                        &funcs[0],
+                        in_infos,
+                        in_exprs,
+                        out_infos,
+                        [], // TODO,
+                        ctx,
+                        ExceptionContext {
+                            return_status_expr: &return_status_expr,
+                            exception_label: &exception_label,
+                            owned_vals: &owned_vals,
+                            span_i: tir_func.spans[&node_idx],
+                        },
+                    );
+                }
                 Node::ModPrim(..) => todo!(),
                 Node::Call(binding_idx) => {
                     let func_name = format!("func{binding_idx}");

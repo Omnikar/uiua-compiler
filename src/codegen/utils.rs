@@ -111,18 +111,20 @@ pub fn counting_for_with_init(
     bound: Expr,
     body: impl FnOnce(Expr) -> Statement,
 ) -> Statement {
-    let i_expr = ident("i");
+    thread_local! {
+        static I_COUNTER: std::cell::Cell<usize> = 0.into();
+    }
+    let i_n = I_COUNTER.get();
+    I_COUNTER.set((i_n + 1) % 100);
+    let name = format!("i{i_n}");
+    let i_expr = ident(name.clone());
     let body = match body(i_expr.clone()) {
         Statement::Block(block) => block,
         stmt => Block::new().statement(stmt).build(),
     };
     Statement::For(
         ForBuilder::new()
-            .init_decl(
-                VariableBuilder::new_with_str("i", size_t())
-                    .value(init)
-                    .build(),
-            )
+            .init_decl(VariableBuilder::new(name, size_t()).value(init).build())
             .cond(lt(i_expr.clone(), bound))
             .step(Expr::new_unary(i_expr, UnaryOp::Inc))
             .body(body)

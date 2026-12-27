@@ -170,35 +170,34 @@ pub fn pervasive_monadic_new_alloc_impl(
                 &mut block,
             );
 
-            let i_expr = ident("i");
-
-            let mut for_block = Block::new().build();
-            let elem_in_expr = var(
-                "elem_in",
-                in_elem_entry.typ,
-                Some(index(
-                    arrow(dot(input_expr.clone(), "ptr"), "data"),
-                    i_expr.clone(),
-                )),
-                &mut for_block,
-            );
-            let mut sub_ctx = ctx.with_block(&mut for_block);
-            pervasive_monadic_new_alloc_impl(
-                scalar_func,
-                "elem_out".to_owned(),
-                elem_in_expr,
-                in_array_info.element_type(),
-                out_array_info.element_type(),
-                &mut sub_ctx,
-            );
-            for_block.stmts.push(assign(
-                index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
-                ident("elem_out"),
-            ));
-
-            block
-                .stmts
-                .push(counting_for(len_expr, |_| Statement::Block(for_block)));
+            block.stmts.push(counting_for(len_expr, |i_expr| {
+                Statement::Block({
+                    let mut for_block = Block::new().build();
+                    let elem_in_expr = var(
+                        "elem_in",
+                        in_elem_entry.typ,
+                        Some(index(
+                            arrow(dot(input_expr.clone(), "ptr"), "data"),
+                            i_expr.clone(),
+                        )),
+                        &mut for_block,
+                    );
+                    let mut sub_ctx = ctx.with_block(&mut for_block);
+                    pervasive_monadic_new_alloc_impl(
+                        scalar_func,
+                        "elem_out".to_owned(),
+                        elem_in_expr,
+                        in_array_info.element_type(),
+                        out_array_info.element_type(),
+                        &mut sub_ctx,
+                    );
+                    for_block.stmts.push(assign(
+                        index(arrow(ptr_expr.clone(), "data"), i_expr.clone()),
+                        ident("elem_out"),
+                    ));
+                    for_block
+                })
+            }));
 
             let var_expr = var(var_name, out_entry.typ, None, ctx.block);
             block
