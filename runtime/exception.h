@@ -23,3 +23,4 @@ struct uiua_exception {
     } data;
 };
 
+char* fmt_exception(struct uiua_exception* status);
