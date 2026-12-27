@@ -267,6 +267,18 @@ pub mod types {
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
     pub struct NumFlags(u8);
     impl NumFlags {
+        pub fn new() -> Self {
+            Self(0)
+        }
+        pub fn with_inf(self, set: bool) -> Self {
+            self.set_bit(0, set)
+        }
+        pub fn with_neg_inf(self, set: bool) -> Self {
+            self.set_bit(1, set)
+        }
+        pub fn with_nan(self, set: bool) -> Self {
+            self.set_bit(2, set)
+        }
         pub fn all_or_none(self) -> Self {
             if self.finite() { Self::NONE } else { Self::ANY }
         }
@@ -284,6 +296,12 @@ pub mod types {
         }
         pub fn superset(self, rhs: Self) -> Self {
             Self(self.0 | rhs.0)
+        }
+        pub fn neg(self) -> Self {
+            self.with_inf(self.neg_inf()).with_neg_inf(self.inf())
+        }
+        fn set_bit(self, idx: u8, val: bool) -> Self {
+            Self(self.0 & !(!u8::from(val) << idx))
         }
         pub const NONE: Self = Self(0b000);
         pub const INF: Self = Self(0b001);

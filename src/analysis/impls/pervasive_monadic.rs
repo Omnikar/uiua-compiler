@@ -65,14 +65,14 @@ fn float_func(
     input_info: &ValueInfo,
     ctx: AnalyzeContext,
     func: fn(f64) -> f64,
+    flags_func: fn(NumFlags) -> NumFlags,
     error: impl Fn() -> ErrorKind,
 ) -> Result<ValueInfo, Error> {
     pervasive_monadic(input_info, |scalar| {
-        // FIXME: Perform analysis to determine output flags correctly
         Ok(match scalar {
-            S::Bool(b) => S::Float(b.map(|b| func(f64::from(b))), NumFlags::NONE),
-            S::Int(i, flags) => S::Float(S::int_to_float(i, flags).0.map(func), NumFlags::NONE),
-            S::Float(f, _) => S::Float(f.map(func), NumFlags::NONE),
+            S::Bool(b) => S::Float(b.map(|b| func(f64::from(b))), flags_func(NumFlags::NONE)),
+            S::Int(i, flags) => S::Float(S::int_to_float(i, flags).0.map(func), flags_func(flags)),
+            S::Float(f, flags) => S::Float(f.map(func), flags_func(flags)),
             S::Char(_) => ctx.error(error())?,
         })
     })
@@ -82,9 +82,8 @@ pub fn not(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Err
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(b) => S::Bool(b.map(|b| !b)),
-            // FIXME: Infinities should negate through this
-            S::Int(i, inf) => S::Int(S::map_inf(i, inf, |i| 1 - i), inf),
-            S::Float(f, inf) => S::Float(f.map(|f| 1.0 - f), inf),
+            S::Int(i, flags) => S::Int(S::map_inf(i, flags, |i| 1 - i), flags.neg()),
+            S::Float(f, flags) => S::Float(f.map(|f| 1.0 - f), flags.neg()),
             S::Char(_) => ctx.error(ErrorKind::ExpectedNumber("not", input_info.type_name()))?,
         })
     })
@@ -111,9 +110,8 @@ pub fn negate(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo,
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(b) => S::Int(b.map(|b| -i64::from(b)), NumFlags::NONE),
-            // FIXME: The flags don't reflect the negation
-            S::Int(i, flags) => S::Int(i.map(i64::wrapping_neg), flags),
-            S::Float(f, flags) => S::Float(f.map(|f| -f), flags),
+            S::Int(i, flags) => S::Int(i.map(i64::wrapping_neg), flags.neg()),
+            S::Float(f, flags) => S::Float(f.map(|f| -f), flags.neg()),
             S::Char(c) => S::Char(c.map(|c| {
                 if c.is_uppercase()
                     && let mut lower = c.to_lowercase()
@@ -137,8 +135,12 @@ pub fn absolute_value(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<Va
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(_) => scalar,
-            // FIXME: Neg inf flag needs to be replaced with inf
-            S::Int(i, inf) => S::Int(i.map(i64::wrapping_abs), inf),
+            S::Int(i, flags) => S::Int(
+                i.map(i64::wrapping_abs),
+                flags
+                    .with_inf(flags.neg_inf() || flags.inf())
+                    .with_neg_inf(false),
+            ),
             S::Float(f, inf) => S::Float(f.map(f64::abs), inf),
             S::Char(c) => S::Char(c.map(|c| {
                 let mut upper = c.to_uppercase();
@@ -196,13 +198,14 @@ pub fn round(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
 /// Define analyses for functions that always expect numerical inputs
 /// and always produce floating-point outputs
 macro_rules! float_funcs {
-    ($($name:ident, $name_str:literal, $func:expr;)*) => {
+    ($($name:ident, $name_str:literal, $func:expr, $flag_func:expr;)*) => {
         $(
             pub fn $name(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
                 float_func(
                     input_info,
                     ctx,
                     $func,
+                    $flag_func,
                     || ErrorKind::ExpectedNumber($name_str, input_info.type_name()),
                 )
             }
@@ -211,23 +214,23 @@ macro_rules! float_funcs {
 }
 
 float_funcs! {
-    reciprocal, "reciprocal", f64::recip;
-    sqrt, "square root", f64::sqrt;
-    exponential, "exponential", f64::exp;
-    sine, "sine", f64::sin;
-    cos, "cosine", f64::cos;
-    tan, "tangent", f64::tan;
-    sinh, "hyperbolic sine", f64::sinh;
-    cosh, "hyperbolic cosine", f64::cosh;
-    tanh, "hyperbolic tangent", f64::tanh;
+    reciprocal, "reciprocal", f64::recip, |f| f.with_inf(true).with_neg_inf(true);
+    sqrt, "square root", f64::sqrt, |f| f.with_neg_inf(false);
+    exponential, "exponential", f64::exp, |f| f.with_neg_inf(false);
+    sine, "sine", f64::sin, |f| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!f.finite());
+    cos, "cosine", f64::cos, |f| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!f.finite());
+    tan, "tangent", f64::tan, |f| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!f.finite());
+    sinh, "hyperbolic sine", f64::sinh, |f| f;
+    cosh, "hyperbolic cosine", f64::cosh, |f| f.with_inf(f.neg_inf() || f.inf()).with_neg_inf(false);
+    tanh, "hyperbolic tangent", f64::tanh, |f| f.with_inf(false).with_neg_inf(false);
 
-    ln, "natural logarithm", f64::ln;
-    log2, "base-2 logarithm", f64::log2;
-    log10, "base-10 logarithm", f64::log10;
-    asin, "inverse sine", f64::asin;
-    acos, "inverse cosine", f64::acos;
-    atan, "inverse tangent", f64::atan;
-    asinh, "inverse hyperbolic sine", f64::asinh;
-    acosh, "inverse hyperbolic cosine", f64::acosh;
-    atanh, "inverse hyperbolic tangent", f64::atanh;
+    ln, "natural logarithm", f64::ln, |f| f.with_neg_inf(true).with_nan(true);
+    log2, "base-2 logarithm", f64::log2, |f| f.with_neg_inf(true).with_nan(true);
+    log10, "base-10 logarithm", f64::log10, |f| f.with_neg_inf(true).with_nan(true);
+    asin, "inverse sine", f64::asin, |_| NumFlags::new().with_nan(true);
+    acos, "inverse cosine", f64::acos, |_| NumFlags::new().with_nan(true);
+    atan, "inverse tangent", f64::atan, |f| f.with_inf(false).with_neg_inf(false);
+    asinh, "inverse hyperbolic sine", f64::asinh, |f| f;
+    acosh, "inverse hyperbolic cosine", f64::acosh, |f| f.with_neg_inf(false).with_nan(true);
+    atanh, "inverse hyperbolic tangent", f64::atanh, |_| NumFlags::ANY;
 }
