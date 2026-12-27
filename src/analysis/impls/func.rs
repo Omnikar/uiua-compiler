@@ -5,6 +5,7 @@ use crate::analysis::{
     AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, monomorphize_and_analyze,
 };
 use crate::generic_ir::NodeIndex;
+use crate::tir::types::NumFlags;
 use crate::tir::{self, Expr, ValueInfo, types};
 
 pub fn translate_function_call(
@@ -117,15 +118,19 @@ impl ValueInfo {
             (Self::Scalar(this_val), Self::Scalar(func_val)) => match (this_val, func_val) {
                 (S::Bool(this_val), S::Bool(func_val)) => func_val
                     .is_none_or(|func_val| this_val.is_some_and(|this_val| this_val == func_val)),
-                (S::Int(this_val, this_inf), S::Int(func_val, func_inf)) => {
-                    (*func_inf == *this_inf)
+                (S::Int(this_val, this_flags), S::Int(func_val, func_flags)) => {
+                    (func_flags.finite() == this_flags.finite())
                         && func_val.is_none_or(|func_val| {
                             this_val.is_some_and(|this_val| this_val == func_val)
                         })
                 }
                 #[expect(clippy::float_cmp)]
-                (S::Float(this_val), S::Float(func_val)) => func_val
-                    .is_none_or(|func_val| this_val.is_some_and(|this_val| this_val == func_val)),
+                (S::Float(this_val, this_flags), S::Float(func_val, func_flags)) => {
+                    (func_flags.nan() == this_flags.nan())
+                        && func_val.is_none_or(|func_val| {
+                            this_val.is_some_and(|this_val| this_val == func_val)
+                        })
+                }
                 (S::Char(this_val), S::Char(func_val)) => func_val
                     .is_none_or(|func_val| this_val.is_some_and(|this_val| this_val == func_val)),
                 _ => false,
@@ -199,8 +204,17 @@ impl ValueInfo {
         let supertype = match self {
             Self::Scalar(scalar_info) => Self::Scalar(match scalar_info {
                 types::ScalarInfo::Bool(_) => types::ScalarInfo::Bool(None),
-                types::ScalarInfo::Int(_, inf) => types::ScalarInfo::Int(None, *inf),
-                types::ScalarInfo::Float(_) => types::ScalarInfo::Float(None),
+                types::ScalarInfo::Int(_, flags) => {
+                    types::ScalarInfo::Int(None, flags.all_or_none())
+                }
+                types::ScalarInfo::Float(_, flags) => types::ScalarInfo::Float(
+                    None,
+                    if flags.nan() {
+                        NumFlags::ANY
+                    } else {
+                        NumFlags::INF_OR_NEG_INF
+                    },
+                ),
                 types::ScalarInfo::Char(_) => types::ScalarInfo::Char(None),
             }),
             Self::Array(array_info) => Self::from(match &**array_info {

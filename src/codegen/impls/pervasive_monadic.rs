@@ -34,7 +34,8 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Not)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_unary(expr, UnaryOp::LogicNeg),
-                ScalarInfo::Int(..) | ScalarInfo::Float(_) => sub(Expr::Int(1), expr),
+                // TODO: Handle integer inf/nan correctly
+                ScalarInfo::Int(..) | ScalarInfo::Float(..) => sub(Expr::Int(1), expr),
                 _ => unreachable!(),
             })
         }
@@ -44,9 +45,9 @@ pub fn get_scalar_func<'a>(
                 .typ;
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                t @ (ScalarInfo::Int(..) | ScalarInfo::Float(_)) => {
+                t @ (ScalarInfo::Int(..) | ScalarInfo::Float(..)) => {
                     let expr = sub(gt(expr.clone(), Expr::Int(0)), lt(expr, Expr::Int(0)));
-                    if let ScalarInfo::Float(_) = t {
+                    if let ScalarInfo::Float(..) = t {
                         cast(out_type.clone(), expr)
                     } else {
                         expr
@@ -57,7 +58,8 @@ pub fn get_scalar_func<'a>(
         }
         N::FuncPrim(P::Prim(Pr::Neg)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
-                ScalarInfo::Int(..) | ScalarInfo::Float(_) => Expr::new_unary(expr, UnaryOp::Neg),
+                // TODO: Insert runtime checks for int NaNs and infs
+                ScalarInfo::Int(..) | ScalarInfo::Float(..) => Expr::new_unary(expr, UnaryOp::Neg),
                 ScalarInfo::Char(_) => add(
                     expr.clone(),
                     mul(
@@ -71,22 +73,23 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Reciprocal)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_ternary(expr, Expr::Int(1), Expr::Int(i64::MAX)),
-                ScalarInfo::Float(_) => Expr::new_binary(Expr::Int(1), BinOp::Div, expr),
+                ScalarInfo::Float(..) => Expr::new_binary(Expr::Int(1), BinOp::Div, expr),
                 _ => unreachable!(),
             })
         }
         N::FuncPrim(P::Prim(Pr::Abs)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
+                // TODO: NaNs and infs (UB)
                 ScalarInfo::Int(..) => call("imaxabs", [expr]),
-                ScalarInfo::Float(_) => call("fabs", [expr]),
+                ScalarInfo::Float(..) => call("fabs", [expr]),
                 ScalarInfo::Char(_) => sub(expr.clone(), mul(is_lowercase(expr), Expr::Int(32))),
             })
         }
         N::FuncPrim(P::Prim(Pr::Sqrt)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                ScalarInfo::Float(_) => call("sqrt", [expr]),
+                ScalarInfo::Float(..) => call("sqrt", [expr]),
                 _ => unreachable!(),
             })
         }
@@ -109,7 +112,7 @@ pub fn get_scalar_func<'a>(
             };
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) | ScalarInfo::Int(..) => expr,
-                ScalarInfo::Float(_) => cast(out_type.clone(), call(func_name, [expr])),
+                ScalarInfo::Float(..) => cast(out_type.clone(), call(func_name, [expr])),
                 ScalarInfo::Char(_) => todo!(),
             })
         }

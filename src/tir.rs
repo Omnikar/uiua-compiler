@@ -9,6 +9,8 @@ use std::rc::Rc;
 
 pub use polynomial::Expr;
 
+use crate::tir::types::NumFlags;
+
 /// Typed IR, created via static analysis of UIR
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Tir {
@@ -168,7 +170,7 @@ impl From<types::MapInfo> for ValueInfo {
 
 impl ValueInfo {
     pub const BOOL: ValueInfo = ValueInfo::Scalar(types::ScalarInfo::Bool(None));
-    pub const INT: ValueInfo = ValueInfo::Scalar(types::ScalarInfo::Int(None, false));
+    pub const INT: ValueInfo = ValueInfo::Scalar(types::ScalarInfo::Int(None, NumFlags::NONE));
 
     pub fn scalar_type(&self) -> Option<types::ScalarInfo> {
         match self {
@@ -209,29 +211,38 @@ impl ValueInfo {
         match (self, rhs) {
             (Self::Scalar(lhs), Self::Scalar(rhs)) => {
                 use types::ScalarInfo as S;
-                if let Some(st) = scalar_supertype_ident!(lhs, rhs; S::Bool, S::Float, S::Char) {
+                if let Some(st) = scalar_supertype_ident!(lhs, rhs; S::Bool, S::Char) {
                     return Some(Self::Scalar(st));
-                } else if let (S::Int(l, linf), S::Int(r, rinf)) = (lhs, rhs) {
+                } else if let (S::Int(l, lflags), S::Int(r, rflags)) = (lhs, rhs) {
                     return Some(Self::Scalar(S::Int(
                         if l == r { *l } else { None },
-                        *linf || *rinf,
+                        lflags.superset(*rflags),
+                    )));
+                } else if let (S::Float(l, lflags), S::Float(r, rflags)) = (lhs, rhs) {
+                    return Some(Self::Scalar(S::Float(
+                        if l == r { *l } else { None },
+                        lflags.superset(*rflags),
                     )));
                 }
                 match (lhs, rhs) {
-                    (S::Bool(b), S::Int(i, inf)) | (S::Int(i, inf), S::Bool(b)) => {
+                    (S::Bool(b), S::Int(i, flags)) | (S::Int(i, flags), S::Bool(b)) => {
                         Some(Self::Scalar(S::Int(
                             b.map(i64::from).and_then(|b| i.filter(|i| b == *i)),
-                            *inf,
+                            *flags,
                         )))
                     }
                     (S::Bool(b), other) | (other, S::Bool(b)) => {
-                        Self::Scalar(S::Int(b.map(i64::from), false))
+                        Self::Scalar(S::Int(b.map(i64::from), NumFlags::NONE))
                             .supertype(&Self::Scalar(*other))
                     }
                     #[expect(clippy::float_cmp)]
-                    (S::Int(i, inf), S::Float(f)) | (S::Float(f), S::Int(i, inf)) => {
+                    (S::Int(i, int_flags), S::Float(f, float_flags))
+                    | (S::Float(f, float_flags), S::Int(i, int_flags)) => {
                         Some(Self::Scalar(S::Float(
-                            S::int_to_float(*i, *inf).and_then(|i| f.filter(|f| i == *f)),
+                            S::int_to_float(*i, *int_flags)
+                                .0
+                                .and_then(|i| f.filter(|f| i == *f)),
+                            int_flags.superset(*float_flags),
                         )))
                     }
                     _ => None,
@@ -251,15 +262,69 @@ pub mod types {
     use serde::{Deserialize, Serialize};
     use std::rc::Rc;
 
-    use super::{SymShape, ValueInfo};
-    use crate::tir::polynomial::Expr;
+    use super::{SymShape, ValueInfo, polynomial::Expr};
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+    pub struct NumFlags(u8);
+    impl NumFlags {
+        pub fn new() -> Self {
+            Self(0)
+        }
+        pub fn with_inf(self, set: bool) -> Self {
+            self.set_bit(0, set)
+        }
+        pub fn with_neg_inf(self, set: bool) -> Self {
+            self.set_bit(1, set)
+        }
+        pub fn with_nan(self, set: bool) -> Self {
+            self.set_bit(2, set)
+        }
+        pub fn all_or_none(self) -> Self {
+            if self.finite() { Self::NONE } else { Self::ANY }
+        }
+        pub fn inf(self) -> bool {
+            (self.0 & 0b001) != 0
+        }
+        pub fn neg_inf(self) -> bool {
+            (self.0 & 0b010) != 0
+        }
+        pub fn nan(self) -> bool {
+            (self.0 & 0b100) != 0
+        }
+        pub fn finite(self) -> bool {
+            self.0 == 0
+        }
+        fn set_bit(self, idx: u8, val: bool) -> Self {
+            Self(self.0 & !(!u8::from(val) << idx))
+        }
+        pub fn superset(self, rhs: Self) -> Self {
+            Self(self.0 | rhs.0)
+        }
+        pub const NONE: Self = Self(0b000);
+        pub const INF: Self = Self(0b001);
+        pub const NEG_INF: Self = Self(0b010);
+        pub const INF_OR_NEG_INF: Self = Self(0b011);
+        pub const NAN: Self = Self(0b100);
+        pub const INF_OR_NAN: Self = Self(0b101);
+        pub const NEG_INF_OR_NAN: Self = Self(0b110);
+        pub const ANY: Self = Self(0b111);
+    }
+    impl From<f64> for NumFlags {
+        fn from(value: f64) -> Self {
+            match value {
+                f64::INFINITY => Self::INF,
+                f64::NEG_INFINITY => Self::NEG_INF,
+                f if f.is_nan() => Self::NAN,
+                _ => Self::NONE,
+            }
+        }
+    }
 
     #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
     pub enum ScalarInfo {
         Bool(Option<bool>),
-        /// Bool stores whether this represents integer-or-infinity
-        Int(Option<i64>, bool),
-        Float(Option<f64>),
+        Int(Option<i64>, NumFlags),
+        Float(Option<f64>, NumFlags),
         Char(Option<char>),
     }
 
@@ -267,64 +332,65 @@ pub mod types {
         pub fn type_name(&self) -> &'static str {
             match self {
                 ScalarInfo::Bool(_) => "boolean",
-                ScalarInfo::Int(_, maybe_inf) => {
-                    if *maybe_inf {
-                        "integer-or-infinity"
-                    } else {
-                        "integer"
-                    }
-                }
-                ScalarInfo::Float(_) => "float",
+                ScalarInfo::Int(_, flags) => match (flags.inf() || flags.neg_inf(), flags.nan()) {
+                    (false, false) => "integer",
+                    (false, true) => "integer-or-nan",
+                    (true, false) => "integer-or-infinity",
+                    (true, true) => "integer-or-infinity-or-nan",
+                },
+                ScalarInfo::Float(..) => "float",
                 ScalarInfo::Char(_) => "character",
             }
         }
 
         #[expect(clippy::cast_precision_loss)]
-        pub fn int_to_float(val: Option<i64>, maybe_inf: bool) -> Option<f64> {
-            val.map(|val| {
-                if maybe_inf && val == i64::MAX {
-                    f64::INFINITY
-                } else if maybe_inf && val == i64::MIN + 1 {
-                    f64::NEG_INFINITY
-                } else {
-                    val as f64
-                }
-            })
+        pub fn int_to_float(val: Option<i64>, flags: NumFlags) -> (Option<f64>, NumFlags) {
+            (
+                val.map(|val| {
+                    if flags.inf() && val == i64::MAX {
+                        f64::INFINITY
+                    } else if flags.neg_inf() && val == i64::MIN + 1 {
+                        f64::NEG_INFINITY
+                    } else if flags.nan() && val == i64::MIN {
+                        f64::NAN
+                    } else {
+                        val as f64
+                    }
+                }),
+                flags,
+            )
         }
 
         #[expect(clippy::cast_possible_truncation)]
-        pub fn float_to_int(val: Option<f64>) -> (Option<i64>, bool) {
-            let int_val = val.map(|val| {
-                let int_val = val as i64;
-                if val == f64::NEG_INFINITY {
-                    int_val + 1
-                } else {
-                    int_val
-                }
-            });
-            let maybe_inf = val.is_none_or(f64::is_infinite);
-            (int_val, maybe_inf)
+        pub fn float_to_int(val: Option<f64>, flags: NumFlags) -> (Option<i64>, NumFlags) {
+            (
+                val.map(|val| {
+                    let int_val = val as i64;
+                    if val == f64::NEG_INFINITY {
+                        int_val + 1
+                    } else if val == f64::NAN {
+                        i64::MIN
+                    } else {
+                        int_val
+                    }
+                }),
+                flags,
+            )
         }
 
         pub fn map_inf(
             val: Option<i64>,
-            maybe_inf: bool,
+            flags: NumFlags,
             f: impl FnOnce(i64) -> i64,
         ) -> Option<i64> {
-            val.map(|val| {
-                if maybe_inf && (val == i64::MIN + 1 || val == i64::MAX) {
-                    val
-                } else {
-                    f(val)
-                }
-            })
+            val.map(|val| if flags.finite() { f(val) } else { val })
         }
 
         pub fn erase_known(self) -> Self {
             match self {
                 ScalarInfo::Bool(_) => ScalarInfo::Bool(None),
-                ScalarInfo::Int(_, maybe_inf) => ScalarInfo::Int(None, maybe_inf),
-                ScalarInfo::Float(_) => ScalarInfo::Float(None),
+                ScalarInfo::Int(_, flags) => ScalarInfo::Int(None, flags),
+                ScalarInfo::Float(_, flags) => ScalarInfo::Float(None, flags),
                 ScalarInfo::Char(_) => ScalarInfo::Char(None),
             }
         }

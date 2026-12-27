@@ -171,7 +171,7 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
         } && let Some(print_fn) = match elem_info {
             ValueInfo::Scalar(types::ScalarInfo::Bool(_)) => Some("print_arr_bool"),
             ValueInfo::Scalar(types::ScalarInfo::Int(..)) => Some("print_arr_int"),
-            ValueInfo::Scalar(types::ScalarInfo::Float(_)) => Some("print_arr_float"),
+            ValueInfo::Scalar(types::ScalarInfo::Float(..)) => Some("print_arr_float"),
             ValueInfo::Scalar(types::ScalarInfo::Char(_)) => Some("print_arr_char"),
             _ => None,
         } {
@@ -259,7 +259,7 @@ impl TypeCache {
                 let name = match scalar_info {
                     types::ScalarInfo::Bool(_) => "bool",
                     types::ScalarInfo::Int(..) => "int",
-                    types::ScalarInfo::Float(_) => "float",
+                    types::ScalarInfo::Float(..) => "float",
                     types::ScalarInfo::Char(_) => "char",
                 };
                 self.map[name].clone()

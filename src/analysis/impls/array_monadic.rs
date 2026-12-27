@@ -2,6 +2,7 @@ use super::{AnalyzeContext, Error, ErrorKind, ValueInfo, types};
 use crate::tir::Expr;
 use ValueInfo as V;
 use types::ArrayInfo as A;
+use types::NumFlags;
 use types::ScalarInfo as S;
 
 #[expect(clippy::unnecessary_wraps)]
@@ -11,10 +12,10 @@ pub fn length(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo,
         V::Array(array) => match array.sym_shape().as_deref() {
             Some([len, ..]) if let Some(len) = len.as_const() => match len {
                 0 | 1 => S::Bool(Some(len == 1)),
-                2.. => S::Int(Some(len as i64), false),
+                2.. => S::Int(Some(len as i64), NumFlags::NONE),
                 ..0 => panic!("Inferred a negative array length"),
             },
-            _ => S::Int(None, false),
+            _ => S::Int(None, NumFlags::NONE),
         },
         V::Map(_) => todo!(),
         V::Struct(_) => todo!(),
@@ -37,7 +38,7 @@ pub fn shape(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, 
                 .iter()
                 .map(|ax| {
                     ax.as_const()
-                        .map(|ax| V::Scalar(S::Int(Some(ax as i64), false)))
+                        .map(|ax| V::Scalar(S::Int(Some(ax as i64), NumFlags::NONE)))
                 })
                 .collect::<Option<Vec<_>>>()
             {
@@ -84,35 +85,35 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                     shape: vec![Expr::new_var()],
                 },
             },
-            S::Int(val, false) => match val {
+            S::Int(val, NumFlags::NONE) => match val {
                 Some(val) if let Ok(val_usize) = usize::try_from(*val) => {
                     if *val < 1000 {
                         A::Known {
-                            element_type: V::Scalar(S::Int(None, false)),
+                            element_type: V::Scalar(S::Int(None, NumFlags::NONE)),
                             value: types::ArrayValue {
                                 shape: vec![val_usize],
                                 data: match val {
                                     0.. => (0..*val)
                                         .into_iter()
-                                        .map(|i| V::Scalar(S::Int(Some(i), false)))
+                                        .map(|i| V::Scalar(S::Int(Some(i), NumFlags::NONE)))
                                         .collect(),
                                     ..0 => (*val..0)
                                         .into_iter()
                                         .rev()
-                                        .map(|i| V::Scalar(S::Int(Some(i), false)))
+                                        .map(|i| V::Scalar(S::Int(Some(i), NumFlags::NONE)))
                                         .collect(),
                                 },
                             },
                         }
                     } else {
                         A::Ranked {
-                            element_type: V::Scalar(S::Int(None, false)),
+                            element_type: V::Scalar(S::Int(None, NumFlags::NONE)),
                             shape: vec![val_usize.into()],
                         }
                     }
                 }
                 _ => A::Ranked {
-                    element_type: V::Scalar(S::Int(None, false)),
+                    element_type: V::Scalar(S::Int(None, NumFlags::NONE)),
                     shape: vec![Expr::new_var()],
                 },
             },
@@ -126,7 +127,7 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                 ctx.error(ErrorKind::UnexpectedRank("range", sym_shape.len(), 1))?;
             }
             match array.element_type() {
-                V::Scalar(S::Bool(_) | S::Int(_, false)) => {}
+                V::Scalar(S::Bool(_) | S::Int(_, NumFlags::NONE)) => {}
                 _ => ctx.error(ErrorKind::ExpectedInteger("range", input_info.type_name()))?,
             }
             match &**array {
@@ -140,7 +141,7 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                         .iter()
                         .map(|x| match x.scalar_type().unwrap() {
                             S::Bool(Some(b)) => isize::from(b),
-                            S::Int(Some(int), false) => isize::try_from(int).unwrap(),
+                            S::Int(Some(int), NumFlags::NONE) => isize::try_from(int).unwrap(),
                             _ => unreachable!(),
                         })
                         .map(Expr::from)

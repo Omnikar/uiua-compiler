@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::generic_ir::{FunctionNode, Graph, NodeIndex};
+use crate::tir::types::NumFlags;
 use crate::tir::{self, Tir, ValueInfo, types};
 use crate::uir::{self, Uir};
 use error::{ErrorKind, FancyError};
@@ -318,20 +319,20 @@ impl TryFrom<&uiua::Value> for ValueInfo {
             Self::Scalar(match value {
                 uiua::Value::Byte(array) => match *array.elements().next().unwrap() {
                     b @ (0 | 1) => types::ScalarInfo::Bool(Some(b != 0)),
-                    i => types::ScalarInfo::Int(Some(i.into()), false),
+                    i => types::ScalarInfo::Int(Some(i.into()), NumFlags::NONE),
                 },
                 uiua::Value::Num(array) => match *array.elements().next().unwrap() {
                     b @ (0.0 | 1.0) => types::ScalarInfo::Bool(Some(b != 0.0)),
                     f => {
                         if f.fract() == 0.0 && f.is_finite() && f.abs() < 2.0f64.powi(53) {
                             #[expect(clippy::cast_possible_truncation)]
-                            types::ScalarInfo::Int(Some(f as i64), false)
+                            types::ScalarInfo::Int(Some(f as i64), NumFlags::NONE)
                         } else if f == f64::INFINITY {
-                            types::ScalarInfo::Int(Some(i64::MAX), true)
+                            types::ScalarInfo::Int(Some(i64::MAX), NumFlags::INF)
                         } else if f == f64::NEG_INFINITY {
-                            types::ScalarInfo::Int(Some(i64::MIN + 1), true)
+                            types::ScalarInfo::Int(Some(i64::MIN + 1), NumFlags::NEG_INF)
                         } else {
-                            types::ScalarInfo::Float(Some(f))
+                            types::ScalarInfo::Float(Some(f), f.into())
                         }
                     }
                 },
@@ -421,23 +422,33 @@ fn try_match_scalar_types(lhs: types::ScalarInfo, rhs: types::ScalarInfo) -> Sca
     use types::ScalarInfo as S;
     match (lhs, rhs) {
         (S::Bool(_), S::Bool(_))
-        | (S::Int(_, _), S::Int(_, _))
-        | (S::Float(_), S::Float(_))
+        | (S::Int(..), S::Int(..))
+        | (S::Float(..), S::Float(..))
         | (S::Char(_), S::Char(_)) => Stm::Identical,
-        (S::Bool(l), S::Int(_, inf)) => {
-            Stm::Matching(Left, S::Bool(l), S::Int(l.map(i64::from), inf))
+        (S::Bool(l), S::Int(..)) => {
+            Stm::Matching(Left, S::Bool(l), S::Int(l.map(i64::from), NumFlags::NONE))
         }
-        (S::Bool(l), S::Float(_)) => Stm::Matching(Left, S::Bool(l), S::Float(l.map(f64::from))),
-        (S::Int(_, inf), S::Bool(r)) => {
-            Stm::Matching(Right, S::Bool(r), S::Int(r.map(i64::from), inf))
+        (S::Bool(l), S::Float(..)) => {
+            Stm::Matching(Left, S::Bool(l), S::Float(l.map(f64::from), NumFlags::NONE))
         }
-        (S::Int(l, inf), S::Float(_)) => {
-            Stm::Matching(Left, S::Int(l, inf), S::Float(S::int_to_float(l, inf)))
+        (S::Int(..), S::Bool(r)) => {
+            Stm::Matching(Right, S::Bool(r), S::Int(r.map(i64::from), NumFlags::NONE))
         }
-        (S::Float(_), S::Bool(r)) => Stm::Matching(Right, S::Bool(r), S::Float(r.map(f64::from))),
-        (S::Float(_), S::Int(r, inf)) => {
-            Stm::Matching(Right, S::Int(r, inf), S::Float(S::int_to_float(r, inf)))
-        }
+        (S::Int(l, flags), S::Float(..)) => Stm::Matching(
+            Left,
+            S::Int(l, flags),
+            S::Float(S::int_to_float(l, flags).0, flags),
+        ),
+        (S::Float(..), S::Bool(r)) => Stm::Matching(
+            Right,
+            S::Bool(r),
+            S::Float(r.map(f64::from), NumFlags::NONE),
+        ),
+        (S::Float(..), S::Int(r, flags)) => Stm::Matching(
+            Right,
+            S::Int(r, flags),
+            S::Float(S::int_to_float(r, flags).0, flags),
+        ),
         _ => Stm::Mismatched,
     }
 }
