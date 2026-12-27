@@ -4,10 +4,10 @@ mod array_monadic;
 mod mapping_mod;
 mod func;
 
-use super::{
-    AnalyzeContext, Error, ErrorKind, FunctionTranslator, Side, TirValue, ValueInfo, types,
+use crate::{
+    analysis::{AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, ValueInfo, types},
+    uir,
 };
-use crate::{analysis, tir, uir};
 
 use uiua::{ImplPrimitive as Ip, Primitive as Pr};
 

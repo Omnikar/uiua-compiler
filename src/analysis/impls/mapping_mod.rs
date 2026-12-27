@@ -1,8 +1,10 @@
 use itertools::Itertools;
 
-use super::{
-    AnalyzeContext, Error, ErrorKind, FunctionTranslator, Side, TirValue, ValueInfo, analysis, tir,
-    uir,
+use crate::{
+    analysis::{
+        self, AnalyzeContext, Error, ErrorKind, FunctionTranslator, Side, TirValue, ValueInfo,
+    },
+    tir, uir,
 };
 
 pub fn rows(
