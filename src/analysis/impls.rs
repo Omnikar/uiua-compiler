@@ -45,6 +45,7 @@ pub fn monadic_prim(prim: uir::Prim) -> Option<MonadicImplFn> {
             Pr::Fall => am::fall,
             Pr::Classify => am::classify,
             Pr::Occurrences => am::occurrences,
+            Pr::Box => am::r#box,
             _ => return None,
         },
         uir::Prim::Impl(impl_prim) => match impl_prim {
