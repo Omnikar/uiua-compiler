@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use tamago::{
     BaseType, BinOp, Block, DocComment, EncodingPrefix, Expr, Field, Function, GlobalStatement,
-    IfBuilder, IncludeBuilder, Macro, ObjMacro, ParameterBuilder, Scope, Statement, Struct, Type,
-    TypeBuilder, UnaryOp, VariableBuilder,
+    IfBuilder, IncludeBuilder, ParameterBuilder, Scope, Statement, Struct, Type, TypeBuilder,
+    UnaryOp, VariableBuilder,
 };
 
 use crate::{
@@ -100,26 +100,6 @@ pub fn tir_to_c(tir: &Tir) -> Scope {
             .map(|s| GlobalStatement::Include(IncludeBuilder::new_system_with_str(s).build()))
             .to_vec(),
         )
-        .global_statement(GlobalStatement::Macro(Macro::Obj(
-            ObjMacro::new("RC_IMMORTAL".to_owned())
-                .value_with_str("SIZE_MAX")
-                .build(),
-        )))
-        .global_statement(GlobalStatement::Macro(Macro::Obj(
-            ObjMacro::new("INT_INFINITY".to_owned())
-                .value_with_str("INT64_MAX")
-                .build(),
-        )))
-        .global_statement(GlobalStatement::Macro(Macro::Obj(
-            ObjMacro::new("INT_NEG_INFINITY".to_owned())
-                .value_with_str("INT64_MIN + 1")
-                .build(),
-        )))
-        .global_statement(GlobalStatement::Macro(Macro::Obj(
-            ObjMacro::new("INT_NAN".to_owned())
-                .value_with_str("INT64_MIN")
-                .build(),
-        )))
         .build();
 
     if insert_test_outputs {
