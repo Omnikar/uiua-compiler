@@ -267,18 +267,6 @@ pub mod types {
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
     pub struct NumFlags(u8);
     impl NumFlags {
-        pub fn new() -> Self {
-            Self(0)
-        }
-        pub fn with_inf(self, set: bool) -> Self {
-            self.set_bit(0, set)
-        }
-        pub fn with_neg_inf(self, set: bool) -> Self {
-            self.set_bit(1, set)
-        }
-        pub fn with_nan(self, set: bool) -> Self {
-            self.set_bit(2, set)
-        }
         pub fn all_or_none(self) -> Self {
             if self.finite() { Self::NONE } else { Self::ANY }
         }
@@ -294,9 +282,6 @@ pub mod types {
         pub fn finite(self) -> bool {
             self.0 == 0
         }
-        fn set_bit(self, idx: u8, val: bool) -> Self {
-            Self(self.0 & !(!u8::from(val) << idx))
-        }
         pub fn superset(self, rhs: Self) -> Self {
             Self(self.0 | rhs.0)
         }
@@ -305,8 +290,6 @@ pub mod types {
         pub const NEG_INF: Self = Self(0b010);
         pub const INF_OR_NEG_INF: Self = Self(0b011);
         pub const NAN: Self = Self(0b100);
-        pub const INF_OR_NAN: Self = Self(0b101);
-        pub const NEG_INF_OR_NAN: Self = Self(0b110);
         pub const ANY: Self = Self(0b111);
     }
     impl From<f64> for NumFlags {
@@ -368,7 +351,7 @@ pub mod types {
                     let int_val = val as i64;
                     if val == f64::NEG_INFINITY {
                         int_val + 1
-                    } else if val == f64::NAN {
+                    } else if val.is_nan() {
                         i64::MIN
                     } else {
                         int_val
