@@ -268,6 +268,18 @@ where
             .and_then(|x| Function::try_from(x).map_err(D::Error::custom))
     }
 }
+impl<Meta, Node, NodeMeta> std::fmt::Display for Function<Meta, Node, NodeMeta>
+where
+    Meta: Serialize + Clone,
+    Node: Serialize + Clone,
+    NodeMeta: Serialize + Clone + Default,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ron = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::new()).unwrap();
+        let ron = crate::generic_ir::flatten_ron_number_lists(&ron);
+        write!(f, "{ron}")
+    }
+}
 
 /// Post-processes RON to convert
 /// ```

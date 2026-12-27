@@ -18,6 +18,7 @@ pub struct Tir {
     pub main: Option<(Function, usize)>,
     pub spans: Vec<uiua::Span>,
     pub files: Rc<HashMap<PathBuf, String>>,
+    pub string_inputs: Rc<[String]>,
 }
 
 impl std::fmt::Display for Tir {
@@ -142,14 +143,33 @@ pub fn demote_known_shape(known_shape: &[usize]) -> Vec<Expr> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ValueInfo {
     Scalar(types::ScalarInfo),
-    Array(Box<types::ArrayInfo>),
-    Map(Box<types::MapInfo>),
+    Array(Rc<types::ArrayInfo>),
+    Map(Rc<types::MapInfo>),
     Struct(types::StructInfo),
     Enum(types::EnumInfo),
     // TODO: File handles, etc?
 }
 
+impl From<types::ScalarInfo> for ValueInfo {
+    fn from(value: types::ScalarInfo) -> Self {
+        Self::Scalar(value)
+    }
+}
+impl From<types::ArrayInfo> for ValueInfo {
+    fn from(value: types::ArrayInfo) -> Self {
+        Self::Array(Rc::new(value))
+    }
+}
+impl From<types::MapInfo> for ValueInfo {
+    fn from(value: types::MapInfo) -> Self {
+        Self::Map(Rc::new(value))
+    }
+}
+
 impl ValueInfo {
+    pub const BOOL: ValueInfo = ValueInfo::Scalar(types::ScalarInfo::Bool(None));
+    pub const INT: ValueInfo = ValueInfo::Scalar(types::ScalarInfo::Int(None, false));
+
     pub fn scalar_type(&self) -> Option<types::ScalarInfo> {
         match self {
             ValueInfo::Scalar(scalar) => Some(*scalar),
@@ -219,7 +239,7 @@ impl ValueInfo {
             }
 
             (Self::Array(lhs), Self::Array(rhs)) => {
-                lhs.supertype(rhs).map(Box::new).map(Self::Array)
+                lhs.supertype(rhs).map(Rc::new).map(Self::Array)
             }
             _ => None,
         }
@@ -227,7 +247,7 @@ impl ValueInfo {
 
     // NOTE: Watch out for what this does on array-type elements of arrays-of-arrays
     pub fn with_prepended_first_axis(&self, ax: Expr) -> Self {
-        Self::Array(Box::new(match self {
+        Self::from(match self {
             Self::Array(array_info) => match &**array_info {
                 types::ArrayInfo::Known {
                     element_type,
@@ -266,7 +286,7 @@ impl ValueInfo {
                 element_type: self.clone(),
                 shape: [ax.clone()].into(),
             },
-        }))
+        })
     }
 }
 
@@ -278,7 +298,7 @@ pub mod types {
     use super::{SymShape, ValueInfo};
     use crate::tir::polynomial::Expr;
 
-    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
     pub enum ScalarInfo {
         Bool(Option<bool>),
         /// Bool stores whether this represents integer-or-infinity
@@ -342,6 +362,15 @@ pub mod types {
                     f(val)
                 }
             })
+        }
+
+        pub fn erase_known(self) -> Self {
+            match self {
+                ScalarInfo::Bool(_) => ScalarInfo::Bool(None),
+                ScalarInfo::Int(_, maybe_inf) => ScalarInfo::Int(None, maybe_inf),
+                ScalarInfo::Float(_) => ScalarInfo::Float(None),
+                ScalarInfo::Char(_) => ScalarInfo::Char(None),
+            }
         }
     }
 
@@ -409,10 +438,6 @@ pub mod types {
             format!("{shape_s}array of {element_type_s}").into()
         }
 
-        #[expect(
-            clippy::too_many_lines,
-            reason = "This function is one big `match` expression that it doesn't seem can be split up very ergonomically."
-        )]
         pub fn supertype(&self, rhs: &Self) -> Option<Self> {
             match (self, rhs) {
                 (
@@ -538,10 +563,10 @@ pub mod types {
                     value.shape[0].into(),
                     match value.shape.len() {
                         1 => element_type.clone(),
-                        2.. => ValueInfo::Array(Box::new(Self::Ranked {
+                        2.. => ValueInfo::from(Self::Ranked {
                             element_type: element_type.clone(),
                             shape: value.shape[1..].iter().copied().map(Expr::from).collect(),
-                        })),
+                        }),
                         _ => return None,
                     },
                 ),
@@ -552,10 +577,10 @@ pub mod types {
                     shape[0].clone(),
                     match shape.len() {
                         1 => element_type.clone(),
-                        2.. => ValueInfo::Array(Box::new(Self::Ranked {
+                        2.. => ValueInfo::from(Self::Ranked {
                             element_type: element_type.clone(),
                             shape: shape[1..].to_vec(),
-                        })),
+                        }),
                         _ => return None,
                     },
                 ),

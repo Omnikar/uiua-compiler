@@ -2,178 +2,11 @@
 
 use itertools::Itertools;
 
-use super::{
-    AnalyzeContext, Error, ErrorKind, FunctionTranslator, Side, TirValue, ValueInfo, tir, types,
+use crate::analysis::{
+    AnalyzeContext, Error, ErrorKind, FunctionTranslator, ScalarTypeMatch, Side, TirValue,
+    ValueInfo, tir, try_match_scalar_types, try_match_types, types,
 };
 use types::ScalarInfo as S;
-
-enum ScalarTypeMatch {
-    Identical,
-    Matching(Side, types::ScalarInfo, types::ScalarInfo),
-    Mismatched,
-}
-fn try_match_scalar_types(lhs: types::ScalarInfo, rhs: types::ScalarInfo) -> ScalarTypeMatch {
-    use ScalarTypeMatch as Stm;
-    use Side::{Left, Right};
-    use types::ScalarInfo as S;
-    match (lhs, rhs) {
-        (S::Bool(_), S::Bool(_))
-        | (S::Int(_, _), S::Int(_, _))
-        | (S::Float(_), S::Float(_))
-        | (S::Char(_), S::Char(_)) => Stm::Identical,
-        (S::Bool(l), S::Int(_, inf)) => {
-            Stm::Matching(Left, S::Bool(l), S::Int(l.map(i64::from), inf))
-        }
-        (S::Bool(l), S::Float(_)) => Stm::Matching(Left, S::Bool(l), S::Float(l.map(f64::from))),
-        (S::Int(_, inf), S::Bool(r)) => {
-            Stm::Matching(Right, S::Bool(r), S::Int(r.map(i64::from), inf))
-        }
-        (S::Int(l, inf), S::Float(_)) => {
-            Stm::Matching(Left, S::Int(l, inf), S::Float(S::int_to_float(l, inf)))
-        }
-        (S::Float(_), S::Bool(r)) => Stm::Matching(Right, S::Bool(r), S::Float(r.map(f64::from))),
-        (S::Float(_), S::Int(r, inf)) => {
-            Stm::Matching(Right, S::Int(r, inf), S::Float(S::int_to_float(r, inf)))
-        }
-        _ => Stm::Mismatched,
-    }
-}
-
-/// Attempt to insert casts to match scalar types
-fn try_match_types<'a>(
-    func_name: &'static str,
-    (lhs, lhs_info): (&mut TirValue, &mut &'a ValueInfo),
-    (rhs, rhs_info): (&mut TirValue, &mut &'a ValueInfo),
-    tr: &'a FunctionTranslator,
-    ctx: AnalyzeContext,
-) -> Result<(), Error> {
-    use ValueInfo as V;
-    match (*lhs_info, *rhs_info) {
-        (V::Scalar(l), V::Scalar(r)) => match try_match_scalar_types(*l, *r) {
-            ScalarTypeMatch::Identical => return Ok(()),
-            ScalarTypeMatch::Matching(side, from, to) => {
-                let (val, val_info) = side.select((lhs, lhs_info), (rhs, rhs_info));
-                [(*val, *val_info)] = tr.add_node(
-                    tir::TirOp::CastNum { from, to }.into(),
-                    [V::Scalar(to)],
-                    [*val],
-                );
-            }
-            ScalarTypeMatch::Mismatched => ctx.error(ErrorKind::IncompatibleTypes(
-                func_name,
-                l.type_name().into(),
-                r.type_name().into(),
-            ))?,
-        },
-        (V::Scalar(scalar), V::Array(array)) => {
-            let Some(array_scalar_type) = array.scalar_type() else {
-                ctx.error(ErrorKind::IncompatibleTypes(
-                    func_name,
-                    scalar.type_name().into(),
-                    array.type_name(),
-                ))?
-            };
-            match try_match_scalar_types(*scalar, array_scalar_type) {
-                ScalarTypeMatch::Identical => return Ok(()),
-                ScalarTypeMatch::Matching(side, from, to) => match side {
-                    Side::Left => {
-                        [(*lhs, *lhs_info)] = tr.add_node(
-                            tir::TirOp::CastNum { from, to }.into(),
-                            [V::Scalar(to)],
-                            [*lhs],
-                        );
-                    }
-                    Side::Right => {
-                        let mut new_info = rhs_info.clone();
-                        new_info.upcast_scalars(to);
-                        [(*rhs, *rhs_info)] = tr.add_node(
-                            tir::TirOp::CastNum { from, to }.into(),
-                            [new_info],
-                            [*rhs],
-                        );
-                    }
-                },
-                ScalarTypeMatch::Mismatched => ctx.error(ErrorKind::IncompatibleTypes(
-                    func_name,
-                    scalar.type_name().into(),
-                    array.type_name(),
-                ))?,
-            }
-        }
-        (V::Array(_), V::Scalar(_)) => {
-            let mut ctx = ctx;
-            let mut new_input_spans = ctx.input_spans.to_vec();
-            new_input_spans.reverse();
-            ctx.input_spans = &new_input_spans;
-            try_match_types(func_name, (rhs, rhs_info), (lhs, lhs_info), tr, ctx)?;
-        }
-        (V::Array(l), V::Array(r)) => {
-            let Some((lhs_scalar_type, rhs_scalar_type)) = l.scalar_type().zip(r.scalar_type())
-            else {
-                ctx.error(ErrorKind::IncompatibleTypes(
-                    func_name,
-                    l.type_name(),
-                    r.type_name(),
-                ))?
-            };
-            match try_match_scalar_types(lhs_scalar_type, rhs_scalar_type) {
-                ScalarTypeMatch::Identical => return Ok(()),
-                ScalarTypeMatch::Matching(side, from, to) => {
-                    let (val, val_info) = side.select((lhs, lhs_info), (rhs, rhs_info));
-                    let mut new_val_info = val_info.clone();
-                    new_val_info.upcast_scalars(to);
-                    [(*val, *val_info)] = tr.add_node(
-                        tir::TirOp::CastNum { from, to }.into(),
-                        [new_val_info],
-                        [*val],
-                    );
-                }
-                ScalarTypeMatch::Mismatched => ctx.error(ErrorKind::IncompatibleTypes(
-                    func_name,
-                    l.type_name(),
-                    r.type_name(),
-                ))?,
-            }
-        }
-        _ => todo!(),
-    }
-    Ok(())
-}
-
-impl ValueInfo {
-    pub fn upcast_scalars(&mut self, scalar_type: types::ScalarInfo) {
-        use ScalarTypeMatch as Stm;
-        match self {
-            ValueInfo::Scalar(scalar) => {
-                if let Stm::Matching(Side::Left, _, to) =
-                    try_match_scalar_types(*scalar, scalar_type)
-                {
-                    *scalar = to;
-                }
-            }
-            ValueInfo::Array(array) => match &mut **array {
-                types::ArrayInfo::Known {
-                    element_type,
-                    value,
-                } => {
-                    element_type.upcast_scalars(scalar_type);
-                    value
-                        .data
-                        .iter_mut()
-                        .for_each(|x| x.upcast_scalars(scalar_type));
-                }
-                types::ArrayInfo::Ranked { element_type, .. }
-                | types::ArrayInfo::Unranked { element_type, .. } => {
-                    element_type.upcast_scalars(scalar_type);
-                }
-            },
-            ValueInfo::Map(map) => {
-                map.value_type.upcast_scalars(scalar_type);
-            }
-            _ => panic!("Compiler attempted invalid scalar upcast"),
-        }
-    }
-}
 
 enum ShapeCheck {
     Both(tir::TirOp),
@@ -316,7 +149,6 @@ fn try_match_shapes<'a>(
 }
 
 /// Must only be invoked after calling `try_match_shapes`
-#[expect(clippy::too_many_lines)]
 fn pervasive_dyadic_rec(
     lhs_info: &ValueInfo,
     rhs_info: &ValueInfo,
@@ -347,10 +179,10 @@ fn pervasive_dyadic_rec(
                         })
                         .collect::<Result<Vec<_>, _>>()?,
                 };
-                ValueInfo::Array(Box::new(types::ArrayInfo::Known {
+                V::from(types::ArrayInfo::Known {
                     element_type,
                     value,
-                }))
+                })
             }
             types::ArrayInfo::Ranked {
                 element_type,
@@ -360,10 +192,10 @@ fn pervasive_dyadic_rec(
                     array_side.place_first(element_type, scalar_info);
                 let element_type =
                     pervasive_dyadic_rec(lhs_element_type, rhs_element_type, scalar_func.clone())?;
-                ValueInfo::Array(Box::new(types::ArrayInfo::Ranked {
+                V::from(types::ArrayInfo::Ranked {
                     element_type,
                     shape: shape.clone(),
-                }))
+                })
             }
             types::ArrayInfo::Unranked {
                 element_type,
@@ -374,11 +206,11 @@ fn pervasive_dyadic_rec(
                     array_side.place_first(element_type, scalar_info);
                 let element_type =
                     pervasive_dyadic_rec(lhs_element_type, rhs_element_type, scalar_func.clone())?;
-                ValueInfo::Array(Box::new(types::ArrayInfo::Unranked {
+                V::from(types::ArrayInfo::Unranked {
                     element_type,
                     shape_prefix: shape_prefix.clone(),
                     shape_suffix: shape_suffix.clone(),
-                }))
+                })
             }
         },
         (V::Map(map), scalar_info @ V::Scalar(_), map_side, _)
@@ -387,12 +219,12 @@ fn pervasive_dyadic_rec(
                 map_side.place_first(&map.value_type, scalar_info);
             let value_type =
                 pervasive_dyadic_rec(lhs_element_type, rhs_element_type, scalar_func.clone())?;
-            ValueInfo::Map(Box::new(types::MapInfo {
+            V::from(types::MapInfo {
                 key_type: map.key_type.clone(),
                 value_type,
-            }))
+            })
         }
-        (ValueInfo::Array(l_array), ValueInfo::Array(r_array), ..) => {
+        (V::Array(l_array), V::Array(r_array), ..) => {
             let lhs_shape = l_array.sym_shape().unwrap();
             let rhs_shape = r_array.sym_shape().unwrap();
             let mut new_shape = Vec::new();
@@ -424,10 +256,10 @@ fn pervasive_dyadic_rec(
             let element_type =
                 pervasive_dyadic_rec(l_array.element_type(), r_array.element_type(), scalar_func)?;
 
-            ValueInfo::Array(Box::new(types::ArrayInfo::Ranked {
+            V::from(types::ArrayInfo::Ranked {
                 element_type,
                 shape: new_shape,
-            }))
+            })
         }
         _ => todo!(),
     };

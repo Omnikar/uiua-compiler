@@ -1,3 +1,5 @@
+//! Fancy error messages
+
 use ariadne::{Color, Fmt, Label, Report, ReportKind};
 use itertools::Itertools;
 use rand::{RngExt, SeedableRng};
@@ -13,8 +15,12 @@ use super::UiuaValueError;
 #[error("{span}: {kind}")]
 pub struct FancyError {
     pub files: Rc<HashMap<PathBuf, String>>,
+    pub string_inputs: Rc<[String]>,
+    /// Original error location in the source code
     pub span: uiua::Span,
+    /// Auxiliary locations whre inputs to the erroneous code was produced
     pub input_spans: Vec<uiua::Span>,
+    /// Auxiliary locations where the error origin crosses function call boundaries
     pub call_spans: Vec<uiua::Span>,
     pub kind: ErrorKind,
 }
@@ -27,16 +33,26 @@ pub enum ErrorKind {
     Unranked(&'static str),
     #[error("Cannot take the {0} of a character")]
     ExpectedNumber(&'static str, Rc<str>),
+    #[error("Unexpected type: {1}")]
+    ExpectedInteger(&'static str, Rc<str>),
+    #[error("Unexpected rank: {1}")]
+    UnexpectedRank(&'static str, usize, usize),
     #[error("Incompatible types: {1} and {2}")]
     IncompatibleTypes(&'static str, Rc<str>, Rc<str>),
     #[error("Incompatible shapes: {0} and {1}")]
     IncompatibleShapes(Rc<str>, Rc<str>),
+    #[error("Index {0} out of bounds for array of length {1}")]
+    IndexOutOfBounds(usize, usize),
     #[error("Mismatched row counts: {0} and {2}")]
     MismatchedRowCounts(isize, usize, isize, usize),
 }
 
-trait Msg {
+pub trait Msg {
     fn fmt(&self, color: Color) -> String;
+    #[cfg(feature = "lsp")]
+    fn plain(&self) -> String {
+        strip_ansi_escapes::strip_str(self.fmt(Color::Primary))
+    }
 }
 impl Msg for &str {
     fn fmt(&self, _: Color) -> String {
@@ -59,27 +75,21 @@ impl Msg for Box<dyn Msg> {
     }
 }
 
-impl FancyError {
-    fn simple(
-        &self,
-        parent_msg: impl ToString,
-        source_msg: impl Msg,
-        input_msgs: impl IntoIterator<Item = impl Msg>,
-    ) {
-        self.with_input_msg_idxs(parent_msg, source_msg, input_msgs.into_iter().enumerate());
-    }
+type Messages = (String, Box<dyn Msg>, Vec<(usize, Box<dyn Msg>)>);
 
+impl FancyError {
     fn with_input_msg_idxs(
         &self,
         parent_msg: impl ToString,
         source_msg: impl Msg,
         input_msgs: impl IntoIterator<Item = (usize, impl Msg)>,
     ) {
-        let (source_path, source, range) = span_to_ariadne(&self.span, &self.files);
+        let (source_path, source, range) =
+            span_to_ariadne(&self.span, &self.files, &self.string_inputs);
         let (input_source_paths, input_sources, input_ranges): (Vec<_>, Vec<_>, Vec<_>) = self
             .input_spans
             .iter()
-            .map(|input_span| span_to_ariadne(input_span, &self.files))
+            .map(|input_span| span_to_ariadne(input_span, &self.files, &self.string_inputs))
             .multiunzip();
 
         let mut colors = PastelGenerator::new();
@@ -106,7 +116,7 @@ impl FancyError {
         let call_ariadne_spans = self
             .call_spans
             .iter()
-            .map(|call_span| span_to_ariadne(call_span, &self.files))
+            .map(|call_span| span_to_ariadne(call_span, &self.files, &self.string_inputs))
             .collect_vec();
         for (call_source_path, _, call_range) in &call_ariadne_spans {
             builder.add_label(
@@ -134,11 +144,36 @@ impl FancyError {
         builder.finish().eprint(&mut cache).unwrap();
     }
 
+    /// Print the error to stderr
     pub fn eprint(&self) {
+        let (parent_msg, source_msg, input_msgs) = self.messages();
+        self.with_input_msg_idxs(parent_msg, source_msg, input_msgs);
+    }
+
+    /// The detailed messages corresponding to this error
+    ///
+    /// Outputs three types of error messages:
+    /// - The overall message
+    /// - A message for the source location of the error
+    /// - A list of messages to annotate each of the inputs
+    pub fn messages(&self) -> Messages {
         use ErrorKind as Ek;
+        fn conv(
+            p: impl ToString,
+            s: impl Msg + 'static,
+            ins: impl IntoIterator<Item = (usize, impl Msg + 'static)>,
+        ) -> Messages {
+            (
+                p.to_string(),
+                Box::new(s),
+                ins.into_iter()
+                    .map(|(i, x)| (i, Box::from(x) as Box<dyn Msg>))
+                    .collect(),
+            )
+        }
         match self.kind.clone() {
-            Ek::UiuaValue(err) => self.simple(err, err.to_string(), [] as [&str; 0]),
-            Ek::Unranked(name) => self.simple(
+            Ek::UiuaValue(err) => conv(err, err.to_string(), [] as [(_, &str); 0]),
+            Ek::Unranked(name) => conv(
                 &self.kind,
                 |c| {
                     format!(
@@ -146,60 +181,94 @@ impl FancyError {
                         capitalize(name).fg(c)
                     )
                 },
-                ["Could not infer rank"],
+                [(0, "Could not infer rank")],
             ),
-            Ek::ExpectedNumber(name, input) => self.simple(
+            Ek::ExpectedNumber(name, input) => conv(
                 &self.kind,
                 |c| format!("{} expects numbers", capitalize(name).fg(c)),
-                [|c| format!("{} produced here", capitalize(&input).fg(c))],
+                [(0, move |c| {
+                    format!("{} produced here", capitalize(&input).fg(c))
+                })],
             ),
-            Ek::IncompatibleTypes(name, left, right) => self.simple(
+            Ek::ExpectedInteger(name, input) => conv(
+                &self.kind,
+                |c| format!("{} expects integers", capitalize(name).fg(c)),
+                [(0, move |c| {
+                    format!("{} produced here", capitalize(&input).fg(c))
+                })],
+            ),
+            Ek::UnexpectedRank(name, found, expected) => conv(
+                &self.kind,
+                move |c| {
+                    format!(
+                        "{} expected a {} input",
+                        capitalize(name).fg(c),
+                        format!("rank {expected}").fg(c)
+                    )
+                },
+                [(0, move |c| {
+                    format!("{} produced here", format!("Rank {found}").fg(c))
+                })],
+            ),
+            Ek::IncompatibleTypes(name, left, right) => conv(
                 &self.kind,
                 |c| format!("{} cannot process these types", capitalize(name).fg(c)),
                 [
-                    Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
-                        as Box<dyn Msg>,
-                    Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    (
+                        0,
+                        Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
+                            as Box<dyn Msg>,
+                    ),
+                    (
+                        1,
+                        Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    ),
                 ],
             ),
-            Ek::IncompatibleShapes(left, right) => self.simple(
+            Ek::IncompatibleShapes(left, right) => conv(
                 &self.kind,
                 "Pervasive operations require matching shapes",
                 [
-                    Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
-                        as Box<dyn Msg>,
-                    Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    (
+                        0,
+                        Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
+                            as Box<dyn Msg>,
+                    ),
+                    (
+                        1,
+                        Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    ),
                 ],
             ),
-            Ek::MismatchedRowCounts(left_len, left_i, right_len, right_i) => self
-                .with_input_msg_idxs(
-                    &self.kind,
-                    "Row counts must match",
-                    [
-                        (
-                            left_i,
-                            Box::new(move |c| {
-                                format!(
-                                    "{} argument produced here",
-                                    format!("{left_len} row").fg(c)
-                                )
-                            }) as Box<dyn Msg>,
-                        ),
-                        (
-                            right_i,
-                            Box::new(move |c| {
-                                format!(
-                                    "{} argument produced here",
-                                    format!("{right_len} row").fg(c)
-                                )
-                            }),
-                        ),
-                    ],
-                ),
+            Ek::IndexOutOfBounds(..) => {
+                conv(&self.kind, "Index is out of bounds", [] as [(_, &str); 0])
+            }
+            Ek::MismatchedRowCounts(left_len, left_i, right_len, right_i) => conv(
+                &self.kind,
+                "Row counts must match",
+                [
+                    (
+                        left_i,
+                        Box::new(move |c| {
+                            format!("{} argument produced here", format!("{left_len} row").fg(c))
+                        }) as Box<dyn Msg>,
+                    ),
+                    (
+                        right_i,
+                        Box::new(move |c| {
+                            format!(
+                                "{} argument produced here",
+                                format!("{right_len} row").fg(c)
+                            )
+                        }),
+                    ),
+                ],
+            ),
         }
     }
 }
 
+/// Capitalize the first letter of a string
 fn capitalize(s: &str) -> Cow<'_, str> {
     let mut chars = s.chars();
     if let Some(c) = chars.next()
@@ -211,18 +280,21 @@ fn capitalize(s: &str) -> Cow<'_, str> {
     }
 }
 
+/// Convert a Uiua span to an Ariadne span
 fn span_to_ariadne<'a>(
     span: &'a uiua::Span,
     files: &'a HashMap<PathBuf, String>,
+    string_inputs: &'a [String],
 ) -> (Rc<str>, &'a str, Range<usize>) {
     span.code_ref()
-        .and_then(|span| code_span_to_ariadne(span, files))
+        .and_then(|span| code_span_to_ariadne(span, files, string_inputs))
         .unwrap_or_else(|| (Rc::default(), "", 0..0))
 }
 
 fn code_span_to_ariadne<'a>(
     span: &'a uiua::CodeSpan,
     files: &'a HashMap<PathBuf, String>,
+    string_inputs: &'a [String],
 ) -> Option<(Rc<str>, &'a str, Range<usize>)> {
     match &span.src {
         uiua::InputSrc::File(path) => Some((
@@ -230,12 +302,17 @@ fn code_span_to_ariadne<'a>(
             &*files[&**path],
             span.start.char_pos as usize..span.end.char_pos as usize,
         )),
-        uiua::InputSrc::Str(_) => None,
-        uiua::InputSrc::Macro(code_span) => code_span_to_ariadne(code_span, files),
+        uiua::InputSrc::Str(i) => Some((
+            "<stdin>".into(),
+            &string_inputs[*i],
+            span.start.char_pos as usize..span.end.char_pos as usize,
+        )),
+        uiua::InputSrc::Macro(code_span) => code_span_to_ariadne(code_span, files, string_inputs),
         uiua::InputSrc::Literal(string) => Some((Rc::default(), string, 0..string.chars().count())),
     }
 }
 
+/// Generates random pastel colors
 struct PastelGenerator {
     state: rand::rngs::StdRng,
 }
@@ -255,6 +332,7 @@ impl PastelGenerator {
     }
 }
 
+/// Convert HSL color space to a `Color` that can be passed to Ariadne
 fn color_from_hsl(hue: f32, saturation: f32, lightness: f32) -> Color {
     let chroma = (1.0 - f32::abs(2.0 * lightness - 1.0)) * saturation;
     let hue_div = hue / std::f32::consts::FRAC_PI_3;

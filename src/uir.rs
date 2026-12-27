@@ -13,6 +13,7 @@ pub struct Uir {
     pub main: Option<(Function, usize)>,
     pub spans: Vec<uiua::Span>,
     pub files: Rc<HashMap<PathBuf, String>>,
+    pub string_inputs: Rc<[String]>,
 }
 
 impl std::fmt::Display for Uir {
@@ -57,6 +58,14 @@ pub enum Node {
     FuncPrim(Prim),
     ModPrim(Prim, Vec<Function>),
     Call(uiua::Function),
+    CoupleN {
+        n: usize,
+        boxed: bool,
+    },
+    FormatString {
+        parts: Vec<String>,
+        pattern_match: bool,
+    },
 }
 impl crate::generic_ir::FunctionNode for Node {
     fn is_input(&self) -> bool {
@@ -76,7 +85,7 @@ impl crate::generic_ir::FunctionNode for Node {
 /// A Uiua function represented in UIR
 ///
 /// Graph nodes are expected to be added in program order.
-pub type Function = crate::generic_ir::Function<(), Node, ()>;
+pub type Function = crate::generic_ir::Function<(), Node, usize>;
 
 #[cfg(test)]
 mod tests {
@@ -86,20 +95,20 @@ mod tests {
     fn ir_comparison() {
         let func1_s = "
             ((), [
-                ([0, 1], Input, [], (), 0),
-                ([2], FuncPrim(Prim(ADD)), [0, 1], (), 0),
-                ([3], FuncPrim(Prim(MUL)), [0, 1], (), 0),
-                ([4], FuncPrim(Prim(SUB)), [2, 3], (), 0),
-                ([], Output, [4], (), 0),
+                ([0, 1], Input, [], 2, 0),
+                ([2], FuncPrim(Prim(ADD)), [0, 1], 1, 0),
+                ([3], FuncPrim(Prim(MUL)), [0, 1], 1, 0),
+                ([4], FuncPrim(Prim(SUB)), [2, 3], 1, 0),
+                ([], Output, [4], 0, 0),
             ])
         ";
         let func2_s = "
             ((), [
-                ([0, 1], Input, [], (), 0),
-                ([2], FuncPrim(Prim(MUL)), [0, 1], (), 0),
-                ([3], FuncPrim(Prim(ADD)), [0, 1], (), 0),
-                ([4], FuncPrim(Prim(SUB)), [3, 2], (), 0),
-                ([], Output, [4], (), 0),
+                ([0, 1], Input, [], 2, 0),
+                ([2], FuncPrim(Prim(MUL)), [0, 1], 1, 0),
+                ([3], FuncPrim(Prim(ADD)), [0, 1], 1, 0),
+                ([4], FuncPrim(Prim(SUB)), [3, 2], 1, 0),
+                ([], Output, [4], 0, 0),
             ])
         ";
 

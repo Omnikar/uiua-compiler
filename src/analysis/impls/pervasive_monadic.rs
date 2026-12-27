@@ -24,20 +24,20 @@ fn pervasive_monadic(
                         .map(|x| pervasive_monadic(x, scalar_func.clone()))
                         .collect::<Result<Vec<_>, _>>()?,
                 };
-                ValueInfo::Array(Box::new(types::ArrayInfo::Known {
+                ValueInfo::from(types::ArrayInfo::Known {
                     element_type,
                     value,
-                }))
+                })
             }
             types::ArrayInfo::Ranked {
                 element_type,
                 shape,
             } => {
                 let element_type = pervasive_monadic(element_type, scalar_func)?;
-                ValueInfo::Array(Box::new(types::ArrayInfo::Ranked {
+                ValueInfo::from(types::ArrayInfo::Ranked {
                     element_type,
                     shape: shape.clone(),
-                }))
+                })
             }
             types::ArrayInfo::Unranked {
                 element_type,
@@ -45,17 +45,17 @@ fn pervasive_monadic(
                 shape_suffix,
             } => {
                 let element_type = pervasive_monadic(element_type, scalar_func)?;
-                ValueInfo::Array(Box::new(types::ArrayInfo::Unranked {
+                ValueInfo::from(types::ArrayInfo::Unranked {
                     element_type,
                     shape_prefix: shape_prefix.clone(),
                     shape_suffix: shape_suffix.clone(),
-                }))
+                })
             }
         },
-        ValueInfo::Map(map_info) => ValueInfo::Map(Box::new(types::MapInfo {
+        ValueInfo::Map(map_info) => ValueInfo::from(types::MapInfo {
             key_type: map_info.key_type.clone(),
             value_type: pervasive_monadic(&map_info.value_type, scalar_func)?,
-        })),
+        }),
         _ => todo!(),
     })
 }
@@ -69,7 +69,7 @@ fn float_func(
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(b) => S::Float(b.map(|b| func(f64::from(b)))),
-            S::Int(i, inf) => S::Float(S::int_to_float(i, inf)),
+            S::Int(i, inf) => S::Float(S::int_to_float(i, inf).map(func)),
             S::Float(f) => S::Float(f.map(func)),
             S::Char(_) => ctx.error(error())?,
         })
