@@ -164,7 +164,17 @@ pub fn constant(value: &ValueInfo, type_cache: &mut TypeCache, scope: &mut Scope
     match value {
         ValueInfo::Scalar(scalar) => match *scalar {
             types::ScalarInfo::Bool(Some(b)) => Expr::Bool(b),
-            types::ScalarInfo::Int(Some(i), _) => Expr::Int(i),
+            types::ScalarInfo::Int(Some(i), flags) => {
+                if flags.inf() && i == i64::MAX {
+                    ident("INT_INFINITY")
+                } else if flags.neg_inf() && i == i64::MIN + 1 {
+                    ident("INT_NEG_INFINITY")
+                } else if flags.nan() && i == i64::MIN {
+                    ident("INT_NAN")
+                } else {
+                    Expr::Int(i)
+                }
+            }
             types::ScalarInfo::Float(Some(f), _) => Expr::Double(f),
             types::ScalarInfo::Char(Some(c)) => Expr::UInt(u64::from(c)),
             _ => panic!("Attempted to materialize indeterminate constant"),
