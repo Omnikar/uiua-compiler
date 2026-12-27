@@ -207,14 +207,9 @@ impl ValueInfo {
                 types::ScalarInfo::Int(_, flags) => {
                     types::ScalarInfo::Int(None, flags.all_or_none())
                 }
-                types::ScalarInfo::Float(_, flags) => types::ScalarInfo::Float(
-                    None,
-                    if flags.nan() {
-                        NumFlags::ANY
-                    } else {
-                        NumFlags::INF_OR_NEG_INF
-                    },
-                ),
+                types::ScalarInfo::Float(_, flags) => {
+                    types::ScalarInfo::Float(None, flags.with_inf(true).with_neg_inf(true))
+                }
                 types::ScalarInfo::Char(_) => types::ScalarInfo::Char(None),
             }),
             Self::Array(array_info) => Self::from(match &**array_info {
