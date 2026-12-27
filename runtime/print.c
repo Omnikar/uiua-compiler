@@ -10,6 +10,15 @@ static int fmt_bool(char* buf, size_t n, const void* e) {
   return snprintf(buf, n, "%d", *(const bool*)e);
 }
 static int fmt_i64(char* buf, size_t n, const void* e) {
+  if (*(const int64_t*)e == INT64_MAX) {
+    return snprintf(buf, n, "%s", "inf");
+  }
+  if (*(const int64_t*)e == INT64_MIN + 1) {
+    return snprintf(buf, n, "%s", "-inf");
+  }
+  if (*(const int64_t*)e == INT64_MIN) {
+    return snprintf(buf, n, "%s", "NaN");
+  }
   return snprintf(buf, n, "%" PRId64, *(const int64_t*)e);
 }
 static int fmt_f64(char* buf, size_t n, const void* e) {
