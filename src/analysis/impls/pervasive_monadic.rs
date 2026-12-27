@@ -93,10 +93,13 @@ pub fn sign(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, E
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(_) => scalar,
-            S::Int(i, _) => S::Int(i.map(i64::signum), NumFlags::NONE),
-            S::Float(f, _) => S::Int(
+            S::Int(i, flags) => S::Int(
+                i.map(i64::signum),
+                flags.with_inf(false).with_neg_inf(false),
+            ),
+            S::Float(f, flags) => S::Int(
                 f.map(|f| if f == 0.0 { 0 } else { f.signum() as i64 }),
-                NumFlags::NONE,
+                flags.with_inf(false).with_neg_inf(false),
             ),
             S::Char(c) => S::Int(
                 c.map(|c| i64::from(c.is_uppercase()) - i64::from(c.is_lowercase())),
@@ -135,13 +138,8 @@ pub fn absolute_value(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<Va
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(_) => scalar,
-            S::Int(i, flags) => S::Int(
-                i.map(i64::wrapping_abs),
-                flags
-                    .with_inf(flags.neg_inf() || flags.inf())
-                    .with_neg_inf(false),
-            ),
-            S::Float(f, inf) => S::Float(f.map(f64::abs), inf),
+            S::Int(i, flags) => S::Int(i.map(i64::wrapping_abs), flags.abs()),
+            S::Float(f, flags) => S::Float(f.map(f64::abs), flags.abs()),
             S::Char(c) => S::Char(c.map(|c| {
                 let mut upper = c.to_uppercase();
                 if upper.len() == 1 {

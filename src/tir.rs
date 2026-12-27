@@ -300,8 +300,12 @@ pub mod types {
         pub fn neg(self) -> Self {
             self.with_inf(self.neg_inf()).with_neg_inf(self.inf())
         }
+        pub fn abs(self) -> Self {
+            self.with_inf(self.neg_inf() || self.inf())
+                .with_neg_inf(false)
+        }
         fn set_bit(self, idx: u8, val: bool) -> Self {
-            Self(self.0 & !(!u8::from(val) << idx))
+            Self((u8::from(val) << idx) | !(1 << idx) & self.0)
         }
         pub const NONE: Self = Self(0b000);
         pub const INF: Self = Self(0b001);
