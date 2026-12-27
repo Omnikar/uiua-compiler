@@ -1,5 +1,4 @@
 #include "../decls.h"
-#include "../../../runtime/uiua_runtime.h"
 
 DECL_ARR(int64_t, 1);
 BEGIN
