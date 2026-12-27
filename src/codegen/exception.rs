@@ -113,8 +113,9 @@ pub fn exception_handler(return_status_expr: Expr) -> IfBuilder {
         [
             ident("stderr"),
             Expr::new_str_lit(EncodingPrefix::None, "%s\n"),
-            error_msg,
+            error_msg.clone(),
         ],
     ));
+    block.stmts.push(call_stmt("free", [error_msg]));
     IfBuilder::new_with_then(return_status_expr, block)
 }
