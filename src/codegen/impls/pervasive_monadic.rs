@@ -37,7 +37,6 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Not)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_unary(expr, UnaryOp::LogicNeg),
-                // TODO: Handle integer inf/nan correctly
                 ScalarInfo::Int(.., NumFlags::NONE) | ScalarInfo::Float(..) => {
                     sub(Expr::Int(1), expr)
                 }
