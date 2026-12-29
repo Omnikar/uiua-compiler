@@ -2,9 +2,9 @@
 
 use itertools::Itertools;
 
-use super::{
-    super::{ScalarTypeMatch, Side, try_match_scalar_types, try_match_types},
-    AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, ValueInfo, tir, types,
+use crate::analysis::{
+    AnalyzeContext, Error, ErrorKind, FunctionTranslator, ScalarTypeMatch, Side, TirValue,
+    ValueInfo, tir, try_match_scalar_types, try_match_types, types,
 };
 use types::ScalarInfo as S;
 

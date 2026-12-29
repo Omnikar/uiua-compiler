@@ -1,10 +1,13 @@
 mod pervasive_monadic;
 mod pervasive_dyadic;
 mod array_monadic;
+mod mapping_mod;
 mod func;
 
-use super::{AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, ValueInfo, types};
-use crate::{tir, uir};
+use crate::{
+    analysis::{AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, ValueInfo, types},
+    uir,
+};
 
 use uiua::{ImplPrimitive as Ip, Primitive as Pr};
 
@@ -42,6 +45,7 @@ pub fn monadic_prim(prim: uir::Prim) -> Option<MonadicImplFn> {
             Pr::Fall => am::fall,
             Pr::Classify => am::classify,
             Pr::Occurrences => am::occurrences,
+            Pr::Box => am::r#box,
             _ => return None,
         },
         uir::Prim::Impl(impl_prim) => match impl_prim {
@@ -88,5 +92,23 @@ pub fn dyadic_prim(prim: uir::Prim) -> Option<DyadicImplFn> {
             // TODO: See https://github.com/uiua-lang/uiua/blob/8ff2203/src/impl_prim.rs#L107-L304
             _ => return None,
         },
+    })
+}
+
+pub type MappingModImplFn = fn(
+    &uir::Function,
+    &[TirValue],
+    &FunctionTranslator,
+    AnalyzeContext,
+) -> Result<Vec<TirValue>, Error>;
+pub fn mapping_mod(prim: uir::Prim) -> Option<MappingModImplFn> {
+    use mapping_mod as mm;
+    Some(match prim {
+        uir::Prim::Prim(prim) => match prim {
+            Pr::Rows => mm::rows,
+            Pr::Table => mm::table,
+            _ => return None,
+        },
+        _ => return None,
     })
 }

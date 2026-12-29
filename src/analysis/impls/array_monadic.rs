@@ -257,3 +257,12 @@ pub fn classify(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo
 pub fn occurrences(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
     row_annotator("occurrences", input_info, ctx)
 }
+
+// FIXME: Parts of the codebase can't accomodate rank-0 arrays right now
+#[expect(clippy::unnecessary_wraps)]
+pub fn r#box(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, Error> {
+    Ok(V::from(A::Ranked {
+        element_type: input_info.clone(),
+        shape: Vec::new(),
+    }))
+}

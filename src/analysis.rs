@@ -299,6 +299,13 @@ fn translate_node(uir_node_idx: NodeIndex, tr: &FunctionTranslator) -> Result<()
             let output = impl_fn(lhs, rhs, tr, ctx)?;
             tr.associate((uir_node_idx, 0), output);
         }
+        uir::Node::ModPrim(prim, funcs) if let Some(impl_fn) = impls::mapping_mod(*prim) => {
+            let func = &funcs[0];
+            let outputs = impl_fn(func, &inputs, tr, ctx)?;
+            for (out_i, tir_value) in outputs.into_iter().enumerate() {
+                tr.associate((uir_node_idx, out_i), tir_value);
+            }
+        }
         _ => todo!("{uir_node:?}"),
     }
 

@@ -266,7 +266,8 @@ fn run_analysis_routines(
                 DiagnosticSeverity::INFORMATION,
             ));
 
-            for (input_span, input_msg) in err.input_spans.iter().cloned().zip(input_msgs) {
+            for (input_span_i, input_msg) in input_msgs {
+                let input_span = err.input_spans[input_span_i].clone();
                 if let Some(input_span) = input_span.code()
                     && input_span.src == uiua::InputSrc::Str(0)
                 {

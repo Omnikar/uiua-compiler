@@ -43,6 +43,8 @@ pub enum ErrorKind {
     IncompatibleShapes(Rc<str>, Rc<str>),
     #[error("Index {0} out of bounds for array of length {1}")]
     IndexOutOfBounds(usize, usize),
+    #[error("Mismatched row counts: {0} and {2}")]
+    MismatchedRowCounts(isize, usize, isize, usize),
 }
 
 pub trait Msg {
@@ -73,12 +75,14 @@ impl Msg for Box<dyn Msg> {
     }
 }
 
+type Messages = (String, Box<dyn Msg>, Vec<(usize, Box<dyn Msg>)>);
+
 impl FancyError {
-    fn simple(
+    fn with_input_msg_idxs(
         &self,
         parent_msg: impl ToString,
         source_msg: impl Msg,
-        input_msgs: impl IntoIterator<Item = impl Msg>,
+        input_msgs: impl IntoIterator<Item = (usize, impl Msg)>,
     ) {
         let (source_path, source, range) =
             span_to_ariadne(&self.span, &self.files, &self.string_inputs);
@@ -99,7 +103,7 @@ impl FancyError {
                     .with_color(color),
             );
         let input_msgs = input_msgs.into_iter().collect_vec();
-        for (i, msg) in input_msgs.into_iter().enumerate().rev() {
+        for (i, msg) in input_msgs.into_iter().rev() {
             let color = colors.next();
             builder.add_label(
                 Label::new((input_source_paths[i].clone(), input_ranges[i].clone()))
@@ -143,7 +147,7 @@ impl FancyError {
     /// Print the error to stderr
     pub fn eprint(&self) {
         let (parent_msg, source_msg, input_msgs) = self.messages();
-        self.simple(parent_msg, source_msg, input_msgs);
+        self.with_input_msg_idxs(parent_msg, source_msg, input_msgs);
     }
 
     /// The detailed messages corresponding to this error
@@ -152,23 +156,23 @@ impl FancyError {
     /// - The overall message
     /// - A message for the source location of the error
     /// - A list of messages to annotate each of the inputs
-    pub fn messages(&self) -> (String, impl Msg, Vec<Box<dyn Msg>>) {
+    pub fn messages(&self) -> Messages {
         use ErrorKind as Ek;
         fn conv(
             p: impl ToString,
             s: impl Msg + 'static,
-            ins: impl IntoIterator<Item = impl Msg + 'static>,
-        ) -> (String, Box<dyn Msg>, Vec<Box<dyn Msg>>) {
+            ins: impl IntoIterator<Item = (usize, impl Msg + 'static)>,
+        ) -> Messages {
             (
                 p.to_string(),
                 Box::new(s),
                 ins.into_iter()
-                    .map(|x| Box::from(x) as Box<dyn Msg>)
+                    .map(|(i, x)| (i, Box::from(x) as Box<dyn Msg>))
                     .collect(),
             )
         }
         match self.kind.clone() {
-            Ek::UiuaValue(err) => conv(err, err.to_string(), [] as [&str; 0]),
+            Ek::UiuaValue(err) => conv(err, err.to_string(), [] as [(_, &str); 0]),
             Ek::Unranked(name) => conv(
                 &self.kind,
                 |c| {
@@ -177,17 +181,21 @@ impl FancyError {
                         capitalize(name).fg(c)
                     )
                 },
-                ["Could not infer rank"],
+                [(0, "Could not infer rank")],
             ),
             Ek::ExpectedNumber(name, input) => conv(
                 &self.kind,
                 |c| format!("{} expects numbers", capitalize(name).fg(c)),
-                [move |c| format!("{} produced here", capitalize(&input).fg(c))],
+                [(0, move |c| {
+                    format!("{} produced here", capitalize(&input).fg(c))
+                })],
             ),
             Ek::ExpectedInteger(name, input) => conv(
                 &self.kind,
                 |c| format!("{} expects integers", capitalize(name).fg(c)),
-                [move |c| format!("{} produced here", capitalize(&input).fg(c))],
+                [(0, move |c| {
+                    format!("{} produced here", capitalize(&input).fg(c))
+                })],
             ),
             Ek::UnexpectedRank(name, found, expected) => conv(
                 &self.kind,
@@ -198,27 +206,64 @@ impl FancyError {
                         format!("rank {expected}").fg(c)
                     )
                 },
-                [move |c| format!("{} produced here", format!("Rank {found}").fg(c))],
+                [(0, move |c| {
+                    format!("{} produced here", format!("Rank {found}").fg(c))
+                })],
             ),
             Ek::IncompatibleTypes(name, left, right) => conv(
                 &self.kind,
                 |c| format!("{} cannot process these types", capitalize(name).fg(c)),
                 [
-                    Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
-                        as Box<dyn Msg>,
-                    Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    (
+                        0,
+                        Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
+                            as Box<dyn Msg>,
+                    ),
+                    (
+                        1,
+                        Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    ),
                 ],
             ),
             Ek::IncompatibleShapes(left, right) => conv(
                 &self.kind,
                 "Pervasive operations require matching shapes",
                 [
-                    Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
-                        as Box<dyn Msg>,
-                    Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    (
+                        0,
+                        Box::new(move |c| format!("{} produced here", capitalize(&left).fg(c)))
+                            as Box<dyn Msg>,
+                    ),
+                    (
+                        1,
+                        Box::new(move |c| format!("{} produced here", capitalize(&right).fg(c))),
+                    ),
                 ],
             ),
-            Ek::IndexOutOfBounds(..) => conv(&self.kind, "Index is out of bounds", [] as [&str; 0]),
+            Ek::IndexOutOfBounds(..) => {
+                conv(&self.kind, "Index is out of bounds", [] as [(_, &str); 0])
+            }
+            Ek::MismatchedRowCounts(left_len, left_i, right_len, right_i) => conv(
+                &self.kind,
+                "Row counts must match",
+                [
+                    (
+                        left_i,
+                        Box::new(move |c| {
+                            format!("{} argument produced here", format!("{left_len} row").fg(c))
+                        }) as Box<dyn Msg>,
+                    ),
+                    (
+                        right_i,
+                        Box::new(move |c| {
+                            format!(
+                                "{} argument produced here",
+                                format!("{right_len} row").fg(c)
+                            )
+                        }),
+                    ),
+                ],
+            ),
         }
     }
 }
