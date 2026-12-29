@@ -71,30 +71,25 @@ pub fn get_scalar_func<'a>(
             })
         }
         N::FuncPrim(P::Prim(Pr::Sign)) => {
-            let out_type = type_cache
-                .mk(&ValueInfo::Scalar(out_info.scalar_type().unwrap()), scope)
-                .typ;
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                t @ (ScalarInfo::Int(..) | ScalarInfo::Float(..)) => {
+                t @ (ScalarInfo::Int(.., flags) | ScalarInfo::Float(.., flags)) => {
                     let mut sign_expr = sub(
                         gt(expr.clone(), Expr::Int(0)),
                         lt(expr.clone(), Expr::Int(0)),
                     );
-                    if let ScalarInfo::Float(..) = t {
-                        cast(out_type.clone(), sign_expr)
-                    } else if let ScalarInfo::Int(_, flags) = t {
-                        if flags.nan() {
-                            sign_expr = Expr::new_ternary(
-                                eq(expr.clone(), ident("INT_NAN")),
-                                expr,
-                                sign_expr,
-                            );
-                        }
-                        sign_expr
-                    } else {
-                        expr
+                    if flags.nan() {
+                        sign_expr = Expr::new_ternary(
+                            match t {
+                                ScalarInfo::Int(..) => eq(expr.clone(), ident("INT_NAN")),
+                                ScalarInfo::Float(..) => call("isnan", [expr.clone()]),
+                                _ => unreachable!(),
+                            },
+                            expr,
+                            sign_expr,
+                        );
                     }
+                    sign_expr
                 }
                 ScalarInfo::Char(_) => sub(is_capital(expr.clone()), is_lowercase(expr)),
             })
