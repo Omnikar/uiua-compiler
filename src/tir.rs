@@ -29,6 +29,14 @@ impl std::fmt::Display for Tir {
     }
 }
 
+impl std::fmt::Display for Node {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ron = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::new()).unwrap();
+        let ron = crate::generic_ir::flatten_ron_number_lists(&ron);
+        write!(f, "{ron}")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Binding {
     pub span: uiua::CodeSpan,
