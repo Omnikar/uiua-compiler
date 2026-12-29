@@ -85,7 +85,7 @@ pub fn range(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, E
                     shape: vec![Expr::new_var()],
                 },
             },
-            S::Int(val, NumFlags::NONE) => match val {
+            S::Int(val, _) => match val {
                 Some(val) if let Ok(val_usize) = usize::try_from(*val) => {
                     if *val < 1000 {
                         A::Known {

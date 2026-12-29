@@ -101,7 +101,15 @@ pub fn sign(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, E
                 flags.with_inf(false).with_neg_inf(false),
             ),
             S::Float(f, flags) => S::int_derive_flags(
-                f.map(|f| if f == 0.0 { 0 } else { f.signum() as i64 }),
+                f.map(|f| {
+                    if f == 0.0 {
+                        0
+                    } else if f.is_nan() {
+                        i64::MIN
+                    } else {
+                        f.signum() as i64
+                    }
+                }),
                 flags.with_inf(false).with_neg_inf(false),
             ),
             S::Char(c) => S::Int(
