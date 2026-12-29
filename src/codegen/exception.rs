@@ -6,7 +6,15 @@ use crate::codegen::{
 };
 
 pub enum ExceptionKind {
-    IndexOob { index: Expr, len: Expr },
+    IndexOob {
+        index: Expr,
+        len: Expr,
+    },
+    ShapeMismatch {
+        axis_i: Expr,
+        lhs_len: Expr,
+        rhs_len: Expr,
+    },
 }
 
 pub struct Exception {
@@ -44,9 +52,22 @@ impl ExceptionKind {
 impl From<Exception> for Expr {
     fn from(value: Exception) -> Expr {
         let (kind, data_field, data_fields, data_content) = match value.kind {
-            ExceptionKind::IndexOob { index, len } => {
-                ("INDEX_OOB", "index_oob", ["index", "len"], [index, len])
-            }
+            ExceptionKind::IndexOob { index, len } => (
+                "INDEX_OOB",
+                "index_oob",
+                vec!["index", "len"],
+                vec![index, len],
+            ),
+            ExceptionKind::ShapeMismatch {
+                axis_i,
+                lhs_len,
+                rhs_len,
+            } => (
+                "SHAPE_MISMATCH",
+                "shape_mismatch",
+                vec!["axis_i", "lhs_len", "rhs_len"],
+                vec![axis_i, lhs_len, rhs_len],
+            ),
         };
         Expr::new_init_struct_designated(
             ["kind", "source_file", "line", "col", "data"]
@@ -60,8 +81,8 @@ impl From<Exception> for Expr {
                 Expr::new_init_struct_designated(
                     vec![data_field.to_owned()],
                     vec![Expr::new_init_struct_designated(
-                        data_fields.map(str::to_owned).to_vec(),
-                        data_content.to_vec(),
+                        data_fields.into_iter().map(str::to_owned).collect(),
+                        data_content,
                     )],
                 ),
             ]

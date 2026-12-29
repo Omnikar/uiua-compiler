@@ -63,6 +63,10 @@ pub fn eq(lhs: Expr, rhs: Expr) -> Expr {
     Expr::new_binary(lhs, BinOp::Eq, rhs)
 }
 
+pub fn neq(lhs: Expr, rhs: Expr) -> Expr {
+    Expr::new_binary(lhs, BinOp::NEq, rhs)
+}
+
 pub fn lt(lhs: Expr, rhs: Expr) -> Expr {
     Expr::new_binary(lhs, BinOp::LT, rhs)
 }
@@ -106,23 +110,29 @@ pub fn memcpy(dest: Expr, src: Expr, n: Expr, block: &mut Block) {
     block.stmts.push(call_stmt("memcpy", [dest, src, n]));
 }
 
+pub fn memset(ptr: Expr, value: Expr, n: Expr, block: &mut Block) {
+    block.stmts.push(call_stmt("memset", [ptr, value, n]));
+}
+
 pub fn counting_for_with_init(
     init: Expr,
     bound: Expr,
     body: impl FnOnce(Expr) -> Statement,
 ) -> Statement {
-    let i_expr = ident("i");
+    thread_local! {
+        static I_COUNTER: std::cell::Cell<usize> = 0.into();
+    }
+    let i_n = I_COUNTER.get();
+    I_COUNTER.set((i_n + 1) % 100);
+    let name = format!("i{i_n}");
+    let i_expr = ident(name.clone());
     let body = match body(i_expr.clone()) {
         Statement::Block(block) => block,
         stmt => Block::new().statement(stmt).build(),
     };
     Statement::For(
         ForBuilder::new()
-            .init_decl(
-                VariableBuilder::new_with_str("i", size_t())
-                    .value(init)
-                    .build(),
-            )
+            .init_decl(VariableBuilder::new(name, size_t()).value(init).build())
             .cond(lt(i_expr.clone(), bound))
             .step(Expr::new_unary(i_expr, UnaryOp::Inc))
             .body(body)
