@@ -759,7 +759,7 @@ fn node_comment(
     let desc = match &func.graph[node_idx] {
         // Debug output for constant arrays is long and largely redundant. Just read the span.
         Node::Constant(_) => "constant".to_owned(),
-        node => format!("{node:?}"),
+        node => format!("{node:}"),
     };
 
     let mut source = String::new();
@@ -773,7 +773,7 @@ fn node_comment(
         && let Some(snippet) = text.get(span.start.byte_pos as usize..span.end.byte_pos as usize)
     {
         let snippet = snippet.replace('\n', " ");
-        source = format!("{}:{} `{snippet}` ", span.start.line, span.start.col);
+        source = format!("{}:{}: `{snippet}` ", span.start.line, span.start.col);
     }
 
     let comment = format!("{source}{desc}");
