@@ -323,6 +323,17 @@ pub mod types {
             }
         }
     }
+    impl From<i64> for NumFlags {
+        fn from(value: i64) -> Self {
+            const NEG: i64 = i64::MIN + 1;
+            match value {
+                i64::MAX => Self::INF,
+                NEG => Self::NEG_INF,
+                i64::MIN => Self::NAN,
+                _ => Self::NONE,
+            }
+        }
+    }
 
     #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
     pub enum ScalarInfo {
@@ -382,12 +393,25 @@ pub mod types {
             )
         }
 
-        pub fn map_inf(
+        pub fn map_nfin(
             val: Option<i64>,
             flags: NumFlags,
             f: impl FnOnce(i64) -> i64,
         ) -> Option<i64> {
             val.map(|val| if flags.finite() { f(val) } else { val })
+        }
+        pub fn map_nan(
+            val: Option<i64>,
+            flags: NumFlags,
+            f: impl FnOnce(i64) -> i64,
+        ) -> Option<i64> {
+            val.map(|val| if flags.nan() { val } else { f(val) })
+        }
+        pub fn int_derive_flags(val: Option<i64>, flags: NumFlags) -> ScalarInfo {
+            Self::Int(val, val.map_or(flags, NumFlags::from))
+        }
+        pub fn float_derive_flags(val: Option<f64>, flags: NumFlags) -> ScalarInfo {
+            Self::Float(val, val.map_or(flags, NumFlags::from))
         }
 
         pub fn erase_known(self) -> Self {

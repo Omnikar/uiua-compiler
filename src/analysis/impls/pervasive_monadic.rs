@@ -69,9 +69,13 @@ fn float_func(
 ) -> Result<ValueInfo, Error> {
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
-            S::Bool(b) => S::Float(b.map(|b| func(f64::from(b))), flags_func(NumFlags::NONE)),
-            S::Int(i, flags) => S::Float(S::int_to_float(i, flags).0.map(func), flags_func(flags)),
-            S::Float(f, flags) => S::Float(f.map(func), flags_func(flags)),
+            S::Bool(b) => {
+                S::float_derive_flags(b.map(|b| func(f64::from(b))), flags_func(NumFlags::NONE))
+            }
+            S::Int(i, flags) => {
+                S::float_derive_flags(S::int_to_float(i, flags).0.map(func), flags_func(flags))
+            }
+            S::Float(f, flags) => S::float_derive_flags(f.map(func), flags_func(flags)),
             S::Char(_) => ctx.error(error())?,
         })
     })
@@ -81,8 +85,8 @@ pub fn not(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Err
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(b) => S::Bool(b.map(|b| !b)),
-            S::Int(i, flags) => S::Int(S::map_inf(i, flags, |i| 1 - i), flags.neg()),
-            S::Float(f, flags) => S::Float(f.map(|f| 1.0 - f), flags.neg()),
+            S::Int(i, flags) => S::int_derive_flags(S::map_nfin(i, flags, |i| 1 - i), flags.neg()),
+            S::Float(f, flags) => S::float_derive_flags(f.map(|f| 1.0 - f), flags.neg()),
             S::Char(_) => ctx.error(ErrorKind::ExpectedNumber("not", input_info.type_name()))?,
         })
     })
@@ -92,11 +96,11 @@ pub fn sign(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, E
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(_) => scalar,
-            S::Int(i, flags) => S::Int(
-                i.map(i64::signum),
+            S::Int(i, flags) => S::int_derive_flags(
+                S::map_nan(i, flags, i64::signum),
                 flags.with_inf(false).with_neg_inf(false),
             ),
-            S::Float(f, flags) => S::Int(
+            S::Float(f, flags) => S::int_derive_flags(
                 f.map(|f| if f == 0.0 { 0 } else { f.signum() as i64 }),
                 flags.with_inf(false).with_neg_inf(false),
             ),
@@ -112,8 +116,8 @@ pub fn negate(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo,
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(b) => S::Int(b.map(|b| -i64::from(b)), NumFlags::NONE),
-            S::Int(i, flags) => S::Int(i.map(i64::wrapping_neg), flags.neg()),
-            S::Float(f, flags) => S::Float(f.map(|f| -f), flags.neg()),
+            S::Int(i, flags) => S::int_derive_flags(i.map(i64::wrapping_neg), flags.neg()),
+            S::Float(f, flags) => S::float_derive_flags(f.map(|f| -f), flags.neg()),
             S::Char(c) => S::Char(c.map(|c| {
                 if c.is_uppercase()
                     && let mut lower = c.to_lowercase()
@@ -137,8 +141,8 @@ pub fn absolute_value(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<Va
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(_) => scalar,
-            S::Int(i, flags) => S::Int(i.map(i64::wrapping_abs), flags.abs()),
-            S::Float(f, flags) => S::Float(f.map(f64::abs), flags.abs()),
+            S::Int(i, flags) => S::int_derive_flags(i.map(i64::wrapping_abs), flags.abs()),
+            S::Float(f, flags) => S::float_derive_flags(f.map(f64::abs), flags.abs()),
             S::Char(c) => S::Char(c.map(|c| {
                 let mut upper = c.to_uppercase();
                 if upper.len() == 1 {
@@ -212,7 +216,7 @@ macro_rules! float_funcs {
 
 float_funcs! {
     reciprocal, "reciprocal", f64::recip, |fl| fl.with_inf(true).with_neg_inf(true);
-    sqrt, "square root", f64::sqrt, |fl| fl.with_neg_inf(false);
+    sqrt, "square root", f64::sqrt, |fl| fl.with_neg_inf(false).with_nan(true);
     exponential, "exponential", f64::exp, |fl| fl.with_neg_inf(false);
     sine, "sine", f64::sin, |fl| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!fl.finite());
     cos, "cosine", f64::cos, |fl| NumFlags::new().with_inf(false).with_neg_inf(false).with_nan(!fl.finite());
