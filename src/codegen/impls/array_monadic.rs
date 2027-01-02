@@ -9,7 +9,10 @@ use crate::{
             memcpy, mul, size_t, sizeof, sub, var,
         },
     },
-    tir::{self, ValueInfo, types},
+    tir::{
+        self, ValueInfo,
+        types::{self, NumFlags},
+    },
 };
 
 type ArrayMonadicImplFn =
@@ -133,7 +136,7 @@ pub fn range(
                     in_expr,
                 ));
             }
-            types::ScalarInfo::Int(..) => {
+            types::ScalarInfo::Int(_, NumFlags::NONE) => {
                 let int = ctx.tmk(in_info).typ;
                 let out_entry = ctx.tmk(out_info);
 
