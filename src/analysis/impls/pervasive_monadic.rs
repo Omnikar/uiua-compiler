@@ -85,7 +85,9 @@ pub fn not(input_info: &ValueInfo, ctx: AnalyzeContext) -> Result<ValueInfo, Err
     pervasive_monadic(input_info, |scalar| {
         Ok(match scalar {
             S::Bool(b) => S::Bool(b.map(|b| !b)),
-            S::Int(i, flags) => S::int_derive_flags(S::map_nfin(i, flags, |i| 1 - i), flags.neg()),
+            S::Int(i, flags) => {
+                S::int_derive_flags(S::int_map_nfin(i, flags, |i| 1 - i), flags.neg())
+            }
             S::Float(f, flags) => S::float_derive_flags(f.map(|f| 1.0 - f), flags.neg()),
             S::Char(_) => ctx.error(ErrorKind::ExpectedNumber("not", input_info.type_name()))?,
         })
@@ -97,7 +99,7 @@ pub fn sign(input_info: &ValueInfo, _ctx: AnalyzeContext) -> Result<ValueInfo, E
         Ok(match scalar {
             S::Bool(_) => scalar,
             S::Int(i, flags) => S::int_derive_flags(
-                S::map_nan(i, flags, i64::signum),
+                S::int_map_nan(i, flags, i64::signum),
                 flags.with_inf(false).with_neg_inf(false),
             ),
             S::Float(f, flags) => S::int_derive_flags(

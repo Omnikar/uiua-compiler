@@ -401,19 +401,31 @@ pub mod types {
             )
         }
 
-        pub fn map_nfin(
+        pub fn int_map_nfin(
             val: Option<i64>,
             flags: NumFlags,
             f: impl FnOnce(i64) -> i64,
         ) -> Option<i64> {
-            val.map(|val| if flags.finite() { f(val) } else { val })
+            val.map(|val| {
+                if flags.finite() && val != i64::MAX && val != i64::MIN + 1 && val != i64::MIN {
+                    f(val)
+                } else {
+                    val
+                }
+            })
         }
-        pub fn map_nan(
+        pub fn int_map_nan(
             val: Option<i64>,
             flags: NumFlags,
             f: impl FnOnce(i64) -> i64,
         ) -> Option<i64> {
-            val.map(|val| if flags.nan() { val } else { f(val) })
+            val.map(|val| {
+                if flags.nan() && val == i64::MAX {
+                    val
+                } else {
+                    f(val)
+                }
+            })
         }
         pub fn int_derive_flags(val: Option<i64>, flags: NumFlags) -> ScalarInfo {
             Self::Int(val, val.map_or(flags, NumFlags::from))
