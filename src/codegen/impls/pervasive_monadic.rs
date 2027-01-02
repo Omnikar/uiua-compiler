@@ -5,11 +5,14 @@ use crate::{
     codegen::{
         CompileContext, TypeCache,
         utils::{
-            add, arrow, assign, call, cast, counting_for, dot, elem_count, gt, gte, ident, index,
-            init_arr, lt, lte, memcpy, mul, size_t, sizeof, sub, var,
+            add, arrow, assign, call, cast, counting_for, dot, elem_count, eq, gt, gte, ident,
+            index, init_arr, lt, lte, memcpy, mul, or, size_t, sizeof, sub, var,
         },
     },
-    tir::{self, ValueInfo, types::ScalarInfo},
+    tir::{
+        self, ValueInfo,
+        types::{NumFlags, ScalarInfo},
+    },
 };
 
 pub fn get_scalar_func<'a>(
@@ -34,30 +37,76 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Not)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_unary(expr, UnaryOp::LogicNeg),
-                ScalarInfo::Int(..) | ScalarInfo::Float(_) => sub(Expr::Int(1), expr),
+                ScalarInfo::Int(.., NumFlags::NONE) | ScalarInfo::Float(..) => {
+                    sub(Expr::Int(1), expr)
+                }
+                ScalarInfo::Int(.., flags) => {
+                    let mut not_expr = sub(Expr::Int(1), expr.clone());
+                    if flags.nan() {
+                        not_expr = Expr::new_ternary(
+                            eq(expr.clone(), ident("INT_NAN")),
+                            expr.clone(),
+                            not_expr,
+                        );
+                    }
+                    if let Some(inf_checker) = [
+                        (flags.inf(), "INT_INFINITY"),
+                        (flags.neg_inf(), "INT_NEG_INFINITY"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(flag, check)| {
+                        flag.then_some(eq(expr.clone(), ident(check.to_owned())))
+                    })
+                    .reduce(or)
+                    {
+                        not_expr = Expr::new_ternary(
+                            inf_checker,
+                            Expr::new_unary(expr.clone(), UnaryOp::Neg),
+                            not_expr,
+                        );
+                    }
+                    not_expr
+                }
                 _ => unreachable!(),
             })
         }
         N::FuncPrim(P::Prim(Pr::Sign)) => {
-            let out_type = type_cache
-                .mk(&ValueInfo::Scalar(out_info.scalar_type().unwrap()), scope)
-                .typ;
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                t @ (ScalarInfo::Int(..) | ScalarInfo::Float(_)) => {
-                    let expr = sub(gt(expr.clone(), Expr::Int(0)), lt(expr, Expr::Int(0)));
-                    if let ScalarInfo::Float(_) = t {
-                        cast(out_type.clone(), expr)
-                    } else {
-                        expr
+                t @ (ScalarInfo::Int(.., flags) | ScalarInfo::Float(.., flags)) => {
+                    let mut sign_expr = sub(
+                        gt(expr.clone(), Expr::Int(0)),
+                        lt(expr.clone(), Expr::Int(0)),
+                    );
+                    if flags.nan() {
+                        sign_expr = Expr::new_ternary(
+                            match t {
+                                ScalarInfo::Int(..) => eq(expr.clone(), ident("INT_NAN")),
+                                ScalarInfo::Float(..) => call("isnan", [expr.clone()]),
+                                _ => unreachable!(),
+                            },
+                            expr,
+                            sign_expr,
+                        );
                     }
+                    sign_expr
                 }
                 ScalarInfo::Char(_) => sub(is_capital(expr.clone()), is_lowercase(expr)),
             })
         }
         N::FuncPrim(P::Prim(Pr::Neg)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
-                ScalarInfo::Int(..) | ScalarInfo::Float(_) => Expr::new_unary(expr, UnaryOp::Neg),
+                ScalarInfo::Int(_, NumFlags::NONE) | ScalarInfo::Float(..) => {
+                    Expr::new_unary(expr, UnaryOp::Neg)
+                }
+                ScalarInfo::Int(_, flags) => {
+                    let mut neg_expr = Expr::new_unary(expr.clone(), UnaryOp::Neg);
+                    if flags.nan() {
+                        neg_expr =
+                            Expr::new_ternary(eq(expr.clone(), ident("INT_NAN")), expr, neg_expr);
+                    }
+                    neg_expr
+                }
                 ScalarInfo::Char(_) => add(
                     expr.clone(),
                     mul(
@@ -71,22 +120,29 @@ pub fn get_scalar_func<'a>(
         N::FuncPrim(P::Prim(Pr::Reciprocal)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => Expr::new_ternary(expr, Expr::Int(1), Expr::Int(i64::MAX)),
-                ScalarInfo::Float(_) => Expr::new_binary(Expr::Int(1), BinOp::Div, expr),
+                ScalarInfo::Float(..) => Expr::new_binary(Expr::Int(1), BinOp::Div, expr),
                 _ => unreachable!(),
             })
         }
         N::FuncPrim(P::Prim(Pr::Abs)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                ScalarInfo::Int(..) => call("imaxabs", [expr]),
-                ScalarInfo::Float(_) => call("fabs", [expr]),
+                ScalarInfo::Int(_, flags) => {
+                    let mut abs_expr = call("imaxabs", [expr.clone()]);
+                    if flags.nan() {
+                        abs_expr =
+                            Expr::new_ternary(eq(expr.clone(), ident("INT_NAN")), expr, abs_expr);
+                    }
+                    abs_expr
+                }
+                ScalarInfo::Float(..) => call("fabs", [expr]),
                 ScalarInfo::Char(_) => sub(expr.clone(), mul(is_lowercase(expr), Expr::Int(32))),
             })
         }
         N::FuncPrim(P::Prim(Pr::Sqrt)) => {
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) => expr,
-                ScalarInfo::Float(_) => call("sqrt", [expr]),
+                ScalarInfo::Float(..) => call("sqrt", [expr]),
                 _ => unreachable!(),
             })
         }
@@ -109,7 +165,28 @@ pub fn get_scalar_func<'a>(
             };
             Box::new(move |expr| match in_info.scalar_type().unwrap() {
                 ScalarInfo::Bool(_) | ScalarInfo::Int(..) => expr,
-                ScalarInfo::Float(_) => cast(out_type.clone(), call(func_name, [expr])),
+                ScalarInfo::Float(_, flags) => {
+                    let mut round_expr = cast(out_type.clone(), call(func_name, [expr.clone()]));
+                    if flags.inf() {
+                        round_expr = Expr::new_ternary(
+                            eq(expr.clone(), ident("INFINITY")),
+                            ident("INT_INFINITY"),
+                            round_expr,
+                        );
+                    }
+                    if flags.neg_inf() {
+                        round_expr = Expr::new_ternary(
+                            eq(expr.clone(), ident("-INFINITY")),
+                            ident("INT_NEG_INFINITY"),
+                            round_expr,
+                        );
+                    }
+                    if flags.nan() {
+                        round_expr =
+                            Expr::new_ternary(call("isnan", [expr]), ident("INT_NAN"), round_expr);
+                    }
+                    round_expr
+                }
                 ScalarInfo::Char(_) => todo!(),
             })
         }

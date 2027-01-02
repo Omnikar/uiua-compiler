@@ -6,7 +6,7 @@ use super::{
     super::{ScalarTypeMatch, Side, try_match_scalar_types, try_match_types},
     AnalyzeContext, Error, ErrorKind, FunctionTranslator, TirValue, ValueInfo, tir, types,
 };
-use types::ScalarInfo as S;
+use types::{NumFlags, ScalarInfo as S};
 
 enum ShapeCheck {
     Both(tir::TirOp),
@@ -341,7 +341,7 @@ matching_type_func! {
     equals, "equals", Pr::Eq;
     (S::Bool(l), S::Bool(r)) => S::Bool(l.zip(r).map(|(l, r)| l == r)),
     (S::Int(l, _), S::Int(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l == r)),
-    (S::Float(l), S::Float(r)) => S::Bool(l.zip(r).map(|(l, r)| l == r)),
+    (S::Float(l, _), S::Float(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l == r)),
     (S::Char(l), S::Char(r)) => S::Bool(l.zip(r).map(|(l, r)| l == r)),
 }
 
@@ -349,7 +349,7 @@ matching_type_func! {
     not_equals, "not equals", Pr::Ne;
     (S::Bool(l), S::Bool(r)) => S::Bool(l.zip(r).map(|(l, r)| l != r)),
     (S::Int(l, _), S::Int(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l != r)),
-    (S::Float(l), S::Float(r)) => S::Bool(l.zip(r).map(|(l, r)| l != r)),
+    (S::Float(l, _), S::Float(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l != r)),
     (S::Char(l), S::Char(r)) => S::Bool(l.zip(r).map(|(l, r)| l != r)),
 }
 
@@ -358,7 +358,7 @@ matching_type_func! {
     // TODO: Optimize this branch to return known output even with one input unknown when possible
     (S::Bool(l), S::Bool(r)) => S::Bool(l.zip(r).map(|(l, r)| l && !r)),
     (S::Int(l, _), S::Int(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l > r)),
-    (S::Float(l), S::Float(r)) => S::Bool(l.zip(r).map(|(l, r)| l > r)),
+    (S::Float(l, _), S::Float(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l > r)),
     (S::Char(l), S::Char(r)) => S::Bool(l.zip(r).map(|(l, r)| l > r)),
 }
 
@@ -367,7 +367,7 @@ matching_type_func! {
     // TODO: Optimize this branch to return known output even with one input unknown when possible
     (S::Bool(l), S::Bool(r)) => S::Bool(l.zip(r).map(|(l, r)| l || !r)),
     (S::Int(l, _), S::Int(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l >= r)),
-    (S::Float(l), S::Float(r)) => S::Bool(l.zip(r).map(|(l, r)| l >= r)),
+    (S::Float(l, _), S::Float(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l >= r)),
     (S::Char(l), S::Char(r)) => S::Bool(l.zip(r).map(|(l, r)| l >= r)),
 }
 
@@ -376,7 +376,7 @@ matching_type_func! {
     // TODO: Optimize this branch to return known output even with one input unknown when possible
     (S::Bool(l), S::Bool(r)) => S::Bool(l.zip(r).map(|(l, r)| !l && r)),
     (S::Int(l, _), S::Int(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l < r)),
-    (S::Float(l), S::Float(r)) => S::Bool(l.zip(r).map(|(l, r)| l < r)),
+    (S::Float(l, _), S::Float(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l < r)),
     (S::Char(l), S::Char(r)) => S::Bool(l.zip(r).map(|(l, r)| l < r)),
 }
 
@@ -385,7 +385,7 @@ matching_type_func! {
     // TODO: Optimize this branch to return known output even with one input unknown when possible
     (S::Bool(l), S::Bool(r)) => S::Bool(l.zip(r).map(|(l, r)| !l || r)),
     (S::Int(l, _), S::Int(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l <= r)),
-    (S::Float(l), S::Float(r)) => S::Bool(l.zip(r).map(|(l, r)| l <= r)),
+    (S::Float(l, _), S::Float(r, _)) => S::Bool(l.zip(r).map(|(l, r)| l <= r)),
     (S::Char(l), S::Char(r)) => S::Bool(l.zip(r).map(|(l, r)| l <= r)),
 }
 
@@ -407,20 +407,21 @@ macro_rules! float_funcs {
                     tr,
                     ctx,
                     |l, r| {
-                        let l = match try_match_scalar_types(l, S::Float(None)) {
+                        let l = match try_match_scalar_types(l, S::Float(None, NumFlags::ANY)) {
                             ScalarTypeMatch::Identical => l,
                             ScalarTypeMatch::Matching(Side::Left, _, to) => to,
                             _ => ctx.error(ErrorKind::ExpectedNumber($name_str, l.type_name().into()))?,
                         };
-                        let r = match try_match_scalar_types(r, S::Float(None)) {
+                        let r = match try_match_scalar_types(r, S::Float(None, NumFlags::ANY)) {
                             ScalarTypeMatch::Identical => r,
                             ScalarTypeMatch::Matching(Side::Left, _, to) => to,
                             _ => ctx.error(ErrorKind::ExpectedNumber($name_str, r.type_name().into()))?,
                         };
-                        let (S::Float(l), S::Float(r)) = (l, r) else {
+                        let (S::Float(l, _), S::Float(r, _)) = (l, r) else {
                             unreachable!()
                         };
-                        Ok(S::Float(l.zip(r).map(|(l, r)| func(l, r))))
+                        // TODO: Flags need to be set based on which function is called
+                        Ok(S::Float(l.zip(r).map(|(l, r)| func(l, r)), NumFlags::ANY))
                     },
                 )
             }
